@@ -10,11 +10,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-import requests
 from cryptography.fernet import Fernet
+from network import NETWORK, endpoint
 from desktop_storage import default_vault_path, load_vault_key, store_vault_key
 
-UA = 'LumaDesktop/0.1 (Fedora Linux)'
+UA = 'LumaTV Desktop'
 API = 'https://api.strem.io/api/'
 LINK = 'https://link.stremio.com/api/v2/'
 
@@ -24,11 +24,8 @@ class ApiError(Exception):
         super().__init__(message)
 
 def request(url, body=None):
-    if urlsplit(url).scheme not in ('http', 'https'):
-        raise ValueError('Unsupported address')
-    with requests.request('POST' if body is not None else 'GET', url, json=body,
-                          headers={'User-Agent': UA}, timeout=(10, 18), stream=True) as r:
-        r.raise_for_status()
+    with NETWORK.open(url, body=body, headers={'User-Agent': UA, 'Accept': 'application/json'},
+                      fixed=url.startswith(LINK)) as r:
         data = bytearray()
         for chunk in r.iter_content(65536):
             data.extend(chunk)
@@ -60,6 +57,10 @@ def resource_url(addon, resource, kind, ident, extras=''):
     base = addon['transportUrl'].removesuffix('/manifest.json').rstrip('/')
     path = '/'.join(quote(str(v), safe=':') for v in (resource, kind, ident))
     return f'{base}/{path}' + (f'/{extras}' if extras else '') + '.json'
+
+def addon_id(addon):
+    return str(addon.get('manifest', {}).get('id') or '')
+
 
 def extra(catalog, name):
     return name in (catalog.get('extraSupported') or []) or name in (catalog.get('extraRequired') or []) or any(e.get('name') == name for e in (catalog.get('extra') or []))
@@ -144,6 +145,10 @@ class Client:
         self.state = {'key': '', 'name': '', 'addons': [], 'library': {}, 'pending': {}}
         self.pool = futures.ThreadPoolExecutor(8)
         self.lock = threading.RLock()
+        self.private_viewing = False
+        self.allow_http_video = False
+        self.excluded_search_addons = frozenset()
+        self.rating_lookup = True
 
     @property
     def connected(self):
@@ -241,7 +246,7 @@ class Client:
         return [dict(item, type=item.get('type') or catalog['type']) for item in items]
 
     def search(self, query):
-        jobs = [self.pool.submit(request, resource_url(a, 'catalog', c['type'], c['id'], 'search=' + quote(query, safe=''))) for a, c in self.catalogs() if extra(c, 'search')]
+        jobs = [self.pool.submit(request, resource_url(a, 'catalog', c['type'], c['id'], 'search=' + quote(query, safe=''))) for a, c in self.catalogs() if extra(c, 'search') and addon_id(a) not in self.excluded_search_addons]
         found, successful = {}, 0
         for f in futures.as_completed(jobs):
             try:
@@ -253,6 +258,12 @@ class Client:
         if jobs and not successful:
             raise RuntimeError('Search providers are unavailable. Try again shortly.')
         return list(found.values())
+
+    def imdb_rating(self, ident):
+        if not self.rating_lookup or not re.fullmatch(r'tt[0-9]{5,12}', ident):
+            return None
+        meta = request(f'https://v3-cinemeta.strem.io/meta/movie/{ident}.json').get('meta') or {}
+        return meta.get('imdbRating')
 
     def meta(self, title):
         ident, kind = title.get('id', title.get('_id')), title.get('type', 'movie')
@@ -287,7 +298,7 @@ class Client:
         for provider, streams in results:
             for s in streams:
                 url = s.get('url', '')
-                if urlsplit(url).scheme in ('http', 'https') and url not in seen:
+                if endpoint(url, self.allow_http_video) and url not in seen:
                     out.append(dict(s, provider=provider))
                     seen.add(url)
         return out
@@ -300,7 +311,7 @@ class Client:
                 result.extend(f.result().get('subtitles', []))
             except Exception:
                 pass
-        return result
+        return [sub for sub in result if isinstance(sub, dict) and endpoint(sub.get('url'))]
 
     def library(self, continuing=False):
         items = list(self.state['library'].values())
@@ -347,7 +358,7 @@ class Client:
 
     def progress(self, title, video, position, duration, watched, ended=False):
         with self.lock:
-            if not self.connected or duration <= 0:
+            if self.private_viewing or not self.connected or duration <= 0:
                 return
             item = self.base_item(title)
             state = item.setdefault('state', {})

@@ -3,8 +3,9 @@ import sys
 from pathlib import Path
 from PyQt6.QtCore import Qt,QTimer,QEvent,pyqtSignal,QUrl
 from PyQt6.QtGui import QShortcut,QKeySequence,QDesktopServices,QPainterPath,QRegion
-from PyQt6.QtWidgets import QWidget,QFrame,QLabel,QPushButton,QSlider,QVBoxLayout,QHBoxLayout,QGridLayout,QApplication,QSizeGrip,QMenu
+from PyQt6.QtWidgets import QWidget,QFrame,QLabel,QPushButton,QSlider,QVBoxLayout,QHBoxLayout,QGridLayout,QApplication,QSizeGrip,QMenu,QScrollArea,QComboBox
 from player import VideoSurface
+from network import display
 
 def clock(seconds):
     seconds=max(0,int(seconds))
@@ -99,6 +100,8 @@ class PlaybackView(QWidget):
         self.more_menu.addAction('Choose source',sources)
         self.more_menu.addAction('Next episode',next_episode)
         self.more_menu.addAction('Sleep timer',sleep)
+        self.more_menu.addAction('Playback speed',self.speed_options)
+        self.more_menu.addAction('Picture size',self.picture_options)
         self.more_button.setMenu(self.more_menu);self.secondary_controls.addWidget(self.more_button)
         self.more_menu.aboutToShow.connect(self.hide_timer_stop)
         self.more_menu.aboutToHide.connect(self.show_controls)
@@ -106,6 +109,18 @@ class PlaybackView(QWidget):
         self.fullscreen_button=b('⛶',fullscreen);self.fullscreen_button.setToolTip('Toggle fullscreen (F11)');self.fullscreen_button.setAccessibleName('Toggle fullscreen');self.secondary_controls.addWidget(self.fullscreen_button)
         self.controls_grid.addLayout(controls,0,0);self.controls_grid.addLayout(self.secondary_controls,0,1);box.addLayout(self.controls_grid)
         layout.addWidget(self.bottom)
+        self.options=QFrame(self);self.options.setObjectName('glass')
+        self.options.setFixedWidth(342)
+        self.options.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation)
+        options_layout=QVBoxLayout(self.options);options_layout.setContentsMargins(14,12,14,12)
+        options_header=QHBoxLayout();self.options_title=QLabel();self.options_title.setStyleSheet('font-size:18px;font-weight:600;')
+        options_header.addWidget(self.options_title,1)
+        self.options_close=b('×',self.close_options);self.options_close.setAccessibleName('Close playback options')
+        options_header.addWidget(self.options_close);options_layout.addLayout(options_header)
+        self.options_scroll=QScrollArea();self.options_scroll.setWidgetResizable(True)
+        options_layout.addWidget(self.options_scroll,1)
+        grid.addWidget(self.options,0,0,alignment=Qt.AlignmentFlag.AlignRight)
+        self.options.hide()
         self.mini_overlay=QWidget(self);self.mini_overlay.setStyleSheet('QPushButton {padding:5px 10px;border-radius:13px;font-size:12px;} QLabel {font-size:12px;}')
         grid.addWidget(self.mini_overlay,0,0)
         mini_box=QVBoxLayout(self.mini_overlay);mini_box.setContentsMargins(10,10,10,10)
@@ -152,6 +167,40 @@ class PlaybackView(QWidget):
         self.show_controls()
         self.update_recording()
 
+    def show_options(self, title):
+        self.options_title.setText(title)
+        content=QWidget()
+        self.options_layout=QVBoxLayout(content)
+        self.options_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.options_scroll.setWidget(content)
+        self.options.setFixedHeight(min(540,max(260,self.height()-95)))
+        self.options.show();self.options.raise_();self.options_close.setFocus()
+        self.hide_timer.stop()
+        return self.options_layout
+
+    def options_visible(self, title=None):
+        return not self.options.isHidden() and (title is None or self.options_title.text()==title)
+
+    def close_options(self):
+        if self.options_visible():
+            self.options.hide()
+            self.setFocus()
+            self.show_controls()
+
+    def speed_options(self):
+        box=self.show_options('Playback speed');choices=QComboBox()
+        for speed in (.5,.75,1.,1.25,1.5,1.75,2.):
+            choices.addItem(f'{speed:g}×',speed)
+            if speed==self.player.speed:choices.setCurrentIndex(choices.count()-1)
+        choices.currentIndexChanged.connect(lambda _:self.player.set_speed(choices.currentData()))
+        box.addWidget(choices)
+
+    def picture_options(self):
+        box=self.show_options('Picture size');choices=QComboBox()
+        choices.addItems(['Fit','Fill','Stretch']);choices.setCurrentText(self.player.picture_size)
+        choices.currentTextChanged.connect(self.player.set_picture_size)
+        box.addWidget(choices)
+
     def update_quality(self,quality,detail):
         for badge in (self.quality,self.mini_quality):
             badge.setText(quality or '—');badge.setToolTip(detail)
@@ -160,6 +209,7 @@ class PlaybackView(QWidget):
     def resizeEvent(self,event):
         super().resizeEvent(event)
         if not hasattr(self,'controls_grid'):return
+        if hasattr(self,'options') and self.options_visible():self.options.setFixedHeight(min(540,max(260,self.height()-95)))
         compact=self.width()<1200
         if compact!=self.compact_controls:
             self.compact_controls=compact;self.controls_grid.removeItem(self.secondary_controls)
@@ -206,7 +256,7 @@ class PlaybackView(QWidget):
         if paused:self.show_controls()
         if self.player.streams:
             stream=self.player.streams[self.player.index]
-            self.source.setText((stream.get('provider','')+' · '+stream.get('name','Source')).strip(' ·').replace('\n',' ')[:110])
+            self.source.setText(display(stream.get('provider','')+' · '+stream.get('name','Source')).strip(' ·').replace('\n',' ')[:110])
 
     def show_message(self,message):
         if message=='Playing in Luma':self.status.hide();self.mini_status.hide()
@@ -220,6 +270,7 @@ class PlaybackView(QWidget):
         elif not self.player.loading:self.status.hide();self.mini_status.hide()
 
     def set_mini(self,value):
+        if value:self.close_options()
         self.click_timer.stop()
         self.mini_mode=value;self.overlay.setVisible(not value);self.mini_overlay.setVisible(value)
         self.show_controls()
@@ -233,7 +284,7 @@ class PlaybackView(QWidget):
         self.hide_timer.stop()
 
     def hide_controls(self):
-        if self.player.paused or self.player.loading or QApplication.activeModalWidget() or QApplication.activePopupWidget():self.hide_timer.start();return
+        if self.options_visible() or self.player.paused or self.player.loading or QApplication.activeModalWidget() or QApplication.activePopupWidget():self.hide_timer.start();return
         self.visible_controls=False;self.top.hide();self.bottom.hide();self.mini_top.hide();self.mini_bottom.hide();self.setCursor(Qt.CursorShape.BlankCursor)
         self.update_recording()
 

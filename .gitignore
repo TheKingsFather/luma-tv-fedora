@@ -32,3 +32,5 @@ artifacts/appimage-*.log
 *.swp
 *~
 .DS_Store
+
+/fonts/*.ttf

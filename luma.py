@@ -9,20 +9,21 @@ import sys
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
+from collections import OrderedDict
 
-import requests
 from PyQt6 import sip
 from PyQt6.QtCore import Qt, QTimer, QObject, pyqtSignal, QSettings, QSize, QStandardPaths, QEvent
-from PyQt6.QtGui import QColor, QPainter, QLinearGradient, QRadialGradient, QPixmap, QIcon, QShortcut, QKeySequence, QTextDocument, QTextOption
-from PyQt6.QtWidgets import (QApplication, QMainWindow, QStackedWidget, QWidget, QFrame, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QGridLayout, QScrollArea, QLineEdit, QDialog, QComboBox, QMessageBox, QSlider, QSizePolicy, QFileDialog, QStyleOptionButton, QStyle)
-from backend import Client, request, browseable, extra, future_video, UA, LIVE_TYPES, catalog_choices
+from PyQt6.QtGui import QColor, QPainter, QLinearGradient, QRadialGradient, QPixmap, QIcon, QShortcut, QKeySequence, QTextDocument, QTextOption, QFont, QFontDatabase
+from PyQt6.QtWidgets import (QApplication, QMainWindow, QStackedWidget, QWidget, QFrame, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QGridLayout, QScrollArea, QLineEdit, QDialog, QComboBox, QMessageBox, QSlider, QSizePolicy, QFileDialog, QStyleOptionButton, QStyle, QCheckBox)
+from backend import Client, request, browseable, extra, future_video, UA, LIVE_TYPES, catalog_choices, addon_id
+from network import NETWORK, display
 import updater
 from player import Player
 from cards import MediaCard, Artwork, ResponsiveGrid, CardRow
 from player_view import PlaybackView,MiniPlayer
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '0.6.2'
+VERSION = '0.8.1'
 POOL = futures.ThreadPoolExecutor(8)
 IMAGES = futures.ThreadPoolExecutor(4)
 WRITES = futures.ThreadPoolExecutor(1)
@@ -142,8 +143,8 @@ class SourceDialog(QDialog):
         content=QWidget();items=QVBoxLayout(content);items.setContentsMargins(8,8,8,8);items.setSpacing(8)
         self.options=[]
         for i,stream in enumerate(streams):
-            name=str(stream.get('name') or stream.get('provider') or 'Source')
-            details=str(stream.get('description') or stream.get('title') or '')
+            name=display(stream.get('name') or stream.get('provider') or 'Source')
+            details=display(stream.get('description') or stream.get('title') or '')
             option=SourceButton(name+('\n'+details if details else ''))
             def chosen(_,index=i):self.accept();select(index)
             option.clicked.connect(chosen);items.addWidget(option);self.options.append(option)
@@ -155,7 +156,7 @@ class Window(QMainWindow):
         self._native_back=None;self._has_back=False
         self.setWindowTitle('Luma TV');self.setWindowIcon(QIcon(str(ROOT/'luma.svg')))
         self.resize(1360,860);self.setMinimumSize(980,700)
-        self._update_busy=False;self._update_token='';self._update_dialog=None
+        self._update_busy=False;self._update_dialog=None
         self.client=Client();self.settings=QSettings('Luma','Desktop');self.generation=0
         self.bus=Signals();self.bus.done.connect(self.deliver)
         self.pair_timer=QTimer(self);self.pair_timer.setInterval(2500);self.pair_timer.timeout.connect(self.poll_pair)
@@ -164,7 +165,13 @@ class Window(QMainWindow):
         self._record_dialog=None
         self.playback_sync=QTimer(self);self.playback_sync.setInterval(15000);self.playback_sync.timeout.connect(self.sync_progress);self.playback_sync.start()
         self.sleep_timer=QTimer(self);self.sleep_timer.setSingleShot(True);self.sleep_timer.timeout.connect(self.player.pause)
-        self.image_cache={};self.tab='Home'
+        self.image_cache={};self.image_epoch=0;self.tab='Home'
+        self.ratings=OrderedDict();self.rating_inflight=set();self.hero_image_request=0
+        self.subtitle_choices=None;self.subtitle_request=0
+        self.apply_privacy()
+        self.rating_timer=QTimer(self);self.rating_timer.setInterval(330)
+        self.rating_timer.timeout.connect(self.load_visible_ratings)
+        self.rating_timer.start()
         self._page_serial=0;self._history=[];self._cached_pages={}
         self.stack=QStackedWidget();self.setCentralWidget(self.stack);self.playback_view=None;self.root=None;self.mini_window=None;self.mini_mode=False
         self.statusBar().setStyleSheet('color:#A2B8C9;background:#0A1422;border:0;padding:6px;')
@@ -175,7 +182,11 @@ class Window(QMainWindow):
         QShortcut(QKeySequence('Escape'),self,activated=self.back)
         if sys.platform=='darwin':QShortcut(QKeySequence(QKeySequence.StandardKey.Back),self,activated=self.back)
         QShortcut(QKeySequence('Ctrl+F'),self,activated=self.search_page)
-        self.page();self.layout.addWidget(label('Opening your cinema…',30),alignment=Qt.AlignmentFlag.AlignCenter)
+        self.page();self.root.setStyleSheet('background:#080E1B;')
+        splash=QLabel();splash.setPixmap(QIcon(str(ROOT/'luma.svg')).pixmap(118,118))
+        self.layout.addStretch();self.layout.addWidget(splash,alignment=Qt.AlignmentFlag.AlignCenter)
+        self.layout.addWidget(label('Luma TV',32,bold=True),alignment=Qt.AlignmentFlag.AlignCenter)
+        self.layout.addStretch()
         if preview:
             self.work(self.client.refresh,lambda _:self.home())
         else:
@@ -211,7 +222,7 @@ class Window(QMainWindow):
 
     # Keep the actual browse widgets: decoded artwork, pagination, focus and both
     # scroll axes survive a trip through details/playback without another request.
-    _page_fields=('generation','root','layout','current','hero','hero_title','hero_meta','hero_desc','_has_back')
+    _page_fields=('generation','root','layout','current','hero','hero_title','hero_meta','hero_desc','hero_image_request','_has_back')
 
     def page_state(self):
         return {name:getattr(self,name,None) for name in self._page_fields}
@@ -301,7 +312,7 @@ class Window(QMainWindow):
 
     def image(self, url, widget, width=250, height=360, backdrop=False, role='poster',current=None):
         if not url:return
-        token=self.generation;owner=self.root
+        token=self.generation;owner=self.root;epoch=self.image_epoch
         def apply(data):
             if sip.isdeleted(widget) or (current and not current()):return
             pix=QPixmap();pix.loadFromData(data)
@@ -312,14 +323,14 @@ class Window(QMainWindow):
             else:widget.setPixmap(pix.scaled(width,height,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
         if url in self.image_cache:apply(self.image_cache[url]);return
         def fetch():
-            if urlsplit(url).scheme not in ('http','https'):return b''
-            with requests.get(url,headers={'User-Agent':UA},timeout=(8,12),stream=True) as r:
-                r.raise_for_status();data=bytearray()
+            with NETWORK.open(url,headers={'User-Agent':UA},timeout=(8,12),fixed=urlsplit(url).hostname=='link.stremio.com') as r:
+                data=bytearray()
                 for chunk in r.iter_content(65536):
                     data.extend(chunk)
                     if len(data)>12*1024*1024:raise ValueError('Image too large')
                 return bytes(data)
         def done(data):
+            if epoch!=self.image_epoch:return
             if len(self.image_cache)>90:self.image_cache.clear()
             self.image_cache[url]=data;apply(data)
         self.work(fetch,done,lambda _:None,token,pool=POOL if backdrop else IMAGES)
@@ -416,15 +427,24 @@ class Window(QMainWindow):
         rows.addStretch();self.layout.addWidget(label('YOUR STREMIO  ·  '+('Connected as '+self.client.state['name'] if self.client.connected else 'Preview · Connect in Settings')+'                 F11  Fullscreen    Ctrl+F  Search',11,'#91A7BA'))
 
     def set_hero(self,title):
-        self.hero=title;self.hero_title.setText(title.get('name','Untitled'));self.hero_meta.setText((title.get('type','movie').upper())+'   ·   '+str(title.get('releaseInfo','YOUR STREMIO')))
-        self.hero_desc.setText(title.get('description','Choose a title, find your source and settle in.')[:300]);self.image(title.get('background',''),self.hero_title,backdrop=True)
+        if self.hero is title:return
+        self.hero_image_request+=1
+        request_id=self.hero_image_request
+        self.root.art=QPixmap();self.root.update()
+        self.hero=title;self.hero_title.setText(title.get('name','Untitled'))
+        self.hero_meta.setText(title.get('type','movie').upper()+'   ·   '+str(title.get('releaseInfo','YOUR STREMIO')))
+        self.hero_desc.setText(title.get('description','Choose a title, find your source and settle in.')[:300])
+        self.image(title.get('background',''),self.hero_title,backdrop=True,current=lambda:request_id==self.hero_image_request)
 
     def add_row(self,parent,name,items,more=None):
         top=QHBoxLayout();top.addWidget(label(name,21,bold=True));top.addStretch()
-        if more:top.addWidget(button('View all  →',more))
+        view_all=button('View all  →',more) if more else None
+        if view_all:top.addWidget(view_all)
         parent.addLayout(top)
         if not items:parent.addWidget(label('Nothing here yet.',14,'#AEBED1'));return
-        parent.addWidget(CardRow([self.poster(title,248 if str(title.get('type','')).lower() in LIVE_TYPES else 144) for title in items[:14]]))
+        cards=[self.poster(title,248 if str(title.get('type','')).lower() in LIVE_TYPES else 144) for title in items[:14]]
+        parent.addWidget(CardRow(cards,view_all))
+        if view_all:QShortcut(QKeySequence('Right'),view_all,context=Qt.ShortcutContext.WidgetShortcut,activated=cards[0].setFocus)
 
     def poster(self,title,width=144):
         card=MediaCard(title,lambda:self.details(title),width)
@@ -438,7 +458,35 @@ class Window(QMainWindow):
             if not any(title.get(key) for key in ('landscapePoster','background','backdrop')):
                 self.work(lambda:self.client.meta(title),artwork,lambda _:None)
         card.preview_requested.connect(preview)
+        card.highlighted.connect(lambda: self.set_hero(title) if self.current=='Home' else None)
         return card
+
+    def load_visible_ratings(self):
+        if not self.client.rating_lookup or not self.root or getattr(self,'current','') not in ('Home','Catalog','Search'):
+            return
+        for card in self.root.findChildren(MediaCard):
+            ident=card.title.get('id','')
+            if card.art.rating or card.title.get('type','movie')!='movie' or not re.fullmatch(r'tt[0-9]{5,12}',str(ident)):
+                continue
+            if card.visibleRegion().boundingRect().height() < card.height()/2:
+                continue
+            if ident in self.ratings:
+                rating,retry=self.ratings[ident]
+                if rating:
+                    card.set_rating(rating)
+                    continue
+                if time.monotonic()<retry:
+                    continue
+            if ident not in self.rating_inflight and len(self.rating_inflight)<2:
+                self.rating_inflight.add(ident)
+                self.work(lambda i=ident:self.client.imdb_rating(i),lambda value,i=ident:self.remember_rating(i,value),
+                          lambda _,i=ident:self.remember_rating(i,None),token=-1,pool=IMAGES)
+
+    def remember_rating(self, ident, value):
+        self.rating_inflight.discard(ident)
+        self.ratings[ident]=(value,time.monotonic()+60)
+        self.ratings.move_to_end(ident)
+        if len(self.ratings)>256:self.ratings.popitem(last=False)
 
     def grid(self,parent,items):
         parent.addWidget(ResponsiveGrid(items,self.poster))
@@ -519,9 +567,12 @@ class Window(QMainWindow):
     def play(self,title,video,streams,index=0,resume=None):
         if self.mini_mode:self.stop_playback()
         self.page();self.play_title=title;self.play_video=video;self.play_key=self.client.state['key'];self.watched=0;self.last_position=0
+        self.subtitle_request+=1;self.subtitle_choices=None
         position=self.client.resume(title.get('id',title.get('_id')),video) if resume is None else resume
         try:
             self.player.start(streams,index,position);self.now_playing()
+            if not self.client.private_viewing and self.settings.value('prefetchSubtitles',False,type=bool):
+                self.load_subtitle_choices()
         except Exception:
             self.player.stop();self.play_title=None;self.notice('The embedded player could not start. Check the libmpv installation.')
 
@@ -532,6 +583,7 @@ class Window(QMainWindow):
             self.stack.addWidget(self.playback_view)
             self.playback_view.restore_requested.connect(self.restore_player)
             self.playback_view.stop_requested.connect(self.stop_playback)
+        self.playback_view.close_options()
         self.playback_view.title.setText(self.play_title.get('name',''))
         self.playback_view.show_message('Playing in Luma' if restoring and not self.player.loading else 'Opening your source…');self.playback_view.show_controls()
         self.stack.setCurrentWidget(self.playback_view)
@@ -573,11 +625,11 @@ class Window(QMainWindow):
 
     def playback_changed(self,position,duration,paused):
         delta=position-self.last_position
-        if not paused and 0<delta<3:self.watched+=delta
+        if not self.client.private_viewing and not paused and 0<delta<3:self.watched+=delta
         self.last_position=position
 
     def sync_progress(self,ended=False):
-        if not self.play_title or not self.play_key:return
+        if self.client.private_viewing or not self.play_title or not self.play_key:return
         args=(dict(self.play_title),self.play_video,self.player.position,self.player.duration,self.watched,ended);key=self.play_key;self.watched=0
         def save():
             if key==self.client.state.get('key'):self.client.progress(*args)
@@ -604,38 +656,70 @@ class Window(QMainWindow):
         self.notice('You’re all caught up.')
 
     def tracks(self):
-        dialog=QDialog(self);dialog.setWindowTitle('Audio & subtitles');dialog.resize(560,380);box=QVBoxLayout(dialog);box.addWidget(label('Audio & subtitles',26,bold=True))
+        view=self.playback_view
+        box=view.show_options('Audio & subtitles')
         for kind,prop,heading in [('audio','aid','Audio track'),('sub','sid','Subtitles')]:
-            box.addWidget(label(heading,15,'#C0F4E1',True));choices=QComboBox();choices.addItem('Automatic' if kind=='audio' else 'Off','auto' if kind=='audio' else 'no')
+            box.addWidget(label(heading,15,'#C0F4E1',True))
+            choices=QComboBox();choices.addItem('Automatic' if kind=='audio' else 'Off','auto' if kind=='audio' else 'no')
             for track in self.player.tracks:
                 if track.get('type')!=kind:continue
-                name=track.get('title') or track.get('lang') or f'Track {track["id"]}'
+                name=display(track.get('title') or track.get('lang') or f'Track {track["id"]}')
                 choices.addItem(name+' · '+str(track.get('codec','')),track['id'])
                 if track.get('selected'):choices.setCurrentIndex(choices.count()-1)
-            choices.currentIndexChanged.connect(lambda _,c=choices,p=prop:self.player.send('set_property',p,c.currentData()));box.addWidget(choices)
+            choices.currentIndexChanged.connect(lambda _,c=choices,p=prop:self.player.send('set_property',p,c.currentData()))
+            box.addWidget(choices)
+        load=button('Load add-on subtitles',lambda:self.load_subtitle_choices(show=True))
+        box.addWidget(load)
+        if self.subtitle_choices is not None:self.show_subtitle_choices()
+
+    def load_subtitle_choices(self, show=False):
+        if not self.play_title:return
+        title,video,serial=self.play_title,self.play_video,self.subtitle_request
+        if show:self.notice('Looking for add-on subtitles…')
         def found(subtitles):
-            for sub in subtitles[:30]:box.addWidget(button(sub.get('lang','Subtitle')+' · '+str(sub.get('id','')),lambda _,s=sub:self.external_subtitle(s)))
-        if self.play_title:self.work(lambda:self.client.subtitles(self.play_title,self.play_video),found)
-        dialog.exec()
+            if serial!=self.subtitle_request or self.play_title is not title:return
+            self.subtitle_choices=subtitles
+            if show:self.show_subtitle_choices()
+        self.work(lambda:self.client.subtitles(title,video),found,lambda _:self.notice('Add-on subtitles are unavailable.'),token=-1)
+
+    def show_subtitle_choices(self):
+        view=self.playback_view
+        if not view.options_visible('Audio & subtitles'):return
+        box=view.options_layout
+        while box.count()>5:
+            item=box.takeAt(5)
+            if item.widget():item.widget().deleteLater()
+        for sub in self.subtitle_choices[:30]:
+            text=display(sub.get('lang') or 'Subtitle')
+            box.addWidget(button(text,lambda _,s=sub:self.external_subtitle(s)))
+        if not self.subtitle_choices:box.addWidget(label('No add-on subtitles found.',13))
 
     def external_subtitle(self,sub):
         folder=self.player.folder
         if not folder:return
-        path=Path(folder.name)/'subtitle.srt'
+        self.subtitle_request+=1
+        serial=self.subtitle_request
+        path=Path(folder.name)/f'subtitle-{serial}.srt'
         def download():
-            # Never reuse video-provider headers for subtitle hosts.
-            with requests.get(sub['url'],headers={'User-Agent':UA},timeout=15,stream=True) as r:
-                r.raise_for_status();data=bytearray()
-                for chunk in r.iter_content(65536):
+            with NETWORK.open(sub['url'],headers={'User-Agent':UA},timeout=15) as response:
+                data=bytearray()
+                for chunk in response.iter_content(65536):
                     data.extend(chunk)
                     if len(data)>5*1024*1024:raise ValueError('Subtitle too large')
             path.write_bytes(data)
-        self.work(download,lambda _:self.player.send('sub-add',str(path),'select'))
+        def selected(_):
+            if self.player.folder is folder and serial==self.subtitle_request:
+                self.player.send('sub-add',str(path),'select')
+        self.work(download,selected,lambda _:self.notice('That subtitle could not be opened.'),token=-1)
 
     def sleep_menu(self):
-        dialog=QDialog(self);dialog.setWindowTitle('Sleep timer');box=QVBoxLayout(dialog)
-        for name,minutes in [('Off',0),('In 30 minutes',30),('In 60 minutes',60)]:box.addWidget(button(name,lambda _,m=minutes:(self.sleep_timer.stop(),self.sleep_timer.start(m*60000) if m else None,dialog.accept())))
-        dialog.exec()
+        box=self.playback_view.show_options('Sleep timer')
+        for name,minutes in [('Off',0),('In 30 minutes',30),('In 60 minutes',60)]:
+            def select(_,m=minutes):
+                self.sleep_timer.stop()
+                if m:self.sleep_timer.start(m*60000)
+                self.playback_view.close_options()
+            box.addWidget(button(name,select))
 
     def toggle_recording(self):
         if self.player.recording:
@@ -690,7 +774,13 @@ class Window(QMainWindow):
         streams=list(self.player.streams)
         def select(index):
             self.play(self.play_title,self.play_video,streams,index,self.player.position)
-        SourceDialog(streams,select,self).exec()
+        box=self.playback_view.show_options('Choose source')
+        for index,source in enumerate(streams):
+            name=display(source.get('name') or source.get('provider') or f'Source {index+1}')
+            details=display(source.get('description') or source.get('title') or '')
+            control=SourceButton(name+('\n'+details if details else ''))
+            control.clicked.connect(lambda _,i=index:select(i))
+            box.addWidget(control)
 
     def toggle_fullscreen(self):
         if self.isFullScreen():self.showNormal()
@@ -716,8 +806,60 @@ class Window(QMainWindow):
         if self.client.connected:box.addWidget(button('Disconnect this desktop',self.disconnect))
         for key,name,default in [('chooseSource','Always choose a source',False),('autoplay','Play the next episode',True)]:
             enabled=self.settings.value(key,default,type=bool);b=button(name+('  ·  On' if enabled else '  ·  Off'),lambda _,k=key,e=enabled:(self.settings.setValue(k,not e),self.settings_page()));box.addWidget(b)
+        box.addWidget(button('Privacy',self.privacy_page))
         box.addWidget(button('Check for app updates',self.check_updates))
         box.addWidget(label('Manage add-ons in Stremio on your phone, then refresh them here.',13,'#AEBED1'));self.layout.addWidget(panel);self.layout.addStretch();platform_name='macOS' if sys.platform=='darwin' else 'Fedora';self.layout.addWidget(label(f'Luma TV for {platform_name}  {VERSION}    ·    F11 fullscreen    ·    Playback powered by mpv',12,'#A2B8C9'))
+
+    def apply_privacy(self):
+        private=self.settings.value('privateViewing',False,type=bool)
+        if private!=self.client.private_viewing:self.watched=0
+        self.client.private_viewing=private
+        self.client.allow_http_video=self.settings.value('legacyVideo',False,type=bool)
+        self.client.rating_lookup=self.settings.value('ratingLookup',True,type=bool)
+        self.client.excluded_search_addons=frozenset(self.settings.value('excludedSearchAddons',[],type=list))
+        self.player.allow_http_video=self.client.allow_http_video
+
+    def privacy_page(self):
+        dialog=QDialog(self);dialog.setWindowTitle('Privacy');dialog.resize(610,630)
+        layout=QVBoxLayout(dialog);layout.addWidget(label('Privacy',28,bold=True))
+        for key,text,default in (
+            ('privateViewing','Private viewing · skip saving new watch progress',False),
+            ('legacyVideo','Allow HTTP video',False),
+            ('ratingLookup','Look up missing IMDb movie scores',True),
+            ('prefetchSubtitles','Load available add-on subtitles when playback starts',False),
+        ):
+            toggle=QCheckBox(text);toggle.setChecked(self.settings.value(key,default,type=bool))
+            toggle.toggled.connect(lambda enabled,k=key:(self.settings.setValue(k,enabled),self.apply_privacy()))
+            layout.addWidget(toggle)
+        layout.addWidget(label('Add-ons allowed to receive search queries',16,bold=True))
+        scroll=QScrollArea();scroll.setWidgetResizable(True);container=QWidget();checks=QVBoxLayout(container)
+        seen=set()
+        def allow(ident,enabled):
+            excluded=set(self.client.excluded_search_addons)
+            (excluded.discard if enabled else excluded.add)(ident)
+            self.settings.setValue('excludedSearchAddons',sorted(excluded));self.apply_privacy()
+        for addon,catalog in self.client.catalogs():
+            ident=addon_id(addon)
+            if not ident or ident in seen or not extra(catalog,'search'):continue
+            seen.add(ident)
+            toggle=QCheckBox(addon.get('manifest',{}).get('name') or ident)
+            toggle.setChecked(ident not in self.client.excluded_search_addons)
+            toggle.toggled.connect(lambda enabled,i=ident:allow(i,enabled));checks.addWidget(toggle)
+        if not seen:checks.addWidget(label('No search add-ons are connected.',13))
+        checks.addStretch();scroll.setWidget(container);layout.addWidget(scroll,1)
+        def clear():
+            self.image_epoch+=1;self.image_cache.clear();self.clear_browse_cache()
+            self.notice('Cached artwork cleared.')
+        layout.addWidget(button('Clear cached artwork',clear))
+        monitoring=QCheckBox('Monitor contacted hosts for this session')
+        monitoring.setChecked(NETWORK.observed()[0]);monitoring.toggled.connect(NETWORK.observe)
+        layout.addWidget(monitoring)
+        hosts=label('',13,'#AEBED1');hosts.setWordWrap(True);layout.addWidget(hosts)
+        def refresh_hosts():
+            enabled,seen_hosts=NETWORK.observed()
+            hosts.setText(', '.join(seen_hosts) or ('No hosts contacted yet.' if enabled else 'Monitoring is off.'))
+        timer=QTimer(dialog);timer.timeout.connect(refresh_hosts);timer.start(500);refresh_hosts()
+        layout.addWidget(button('Done',dialog.accept,True));dialog.exec();dialog.deleteLater()
 
     def check_updates(self):
         if self._update_dialog is not None:
@@ -725,8 +867,6 @@ class Window(QMainWindow):
         dialog=QDialog(self);dialog.setWindowTitle('Luma TV updates');dialog.resize(530,240)
         box=QVBoxLayout(dialog);box.addWidget(label('App updates',26,bold=True))
         status=label('Checking GitHub Releases…');box.addWidget(status)
-        token=QLineEdit();token.setEchoMode(QLineEdit.EchoMode.Password)
-        token.setPlaceholderText('GitHub token · Contents: Read for luma-tv-fedora');token.hide();box.addWidget(token)
         action=button('Checking…',lambda:None,True);action.setEnabled(False);box.addWidget(action)
         box.addWidget(button('Close',dialog.close))
         self._update_dialog=dialog
@@ -739,21 +879,18 @@ class Window(QMainWindow):
         def failed(error):
             self._update_busy=False
             status.setText(str(error) if isinstance(error,updater.UpdateError) else 'Could not complete the update. Check your connection and available disk space, then try again.')
-            if isinstance(error,updater.AuthenticationRequired):
-                token.show();set_action('Check with token',lambda:check(token.text().strip()))
-            else:set_action('Try again',lambda:check(self._update_token))
+            set_action('Try again',check)
         def checked(update):
             self._update_busy=False
             if update is None:
                 status.setText(f'You’re up to date. Luma TV {VERSION} is installed.');action.hide();return
             status.setText('Luma TV '+update['version']+' is available. Download, verify and restart to install. Your account and preferences will be kept.')
             set_action('Install and restart',lambda:download(update))
-        def check(credential=None):
+        def check():
             if self._update_busy:return
             self._update_busy=True;action.setEnabled(False);status.setText('Checking GitHub Releases…')
             def task():
-                self._update_token=credential if credential is not None else updater.local_token()
-                return updater.check(VERSION,self._update_token)
+                return updater.check(VERSION)
             self.work(task,checked,failed,token=-1)
         def downloaded(update,result):
             folder,staged=result
@@ -771,7 +908,7 @@ class Window(QMainWindow):
             if self.player.recording:
                 status.setText('Stop and save your recording before installing the update.');return
             self._update_busy=True;action.setEnabled(False);status.setText('Downloading and verifying the update… Luma will restart when ready.')
-            self.work(lambda:updater.stage(update,self._update_token),lambda result:downloaded(update,result),failed,token=-1)
+            self.work(lambda:updater.stage(update),lambda result:downloaded(update,result),failed,token=-1)
         # Keep the callback owner alive until an in-progress operation finishes.
         def finish_close(event):
             if self._update_busy:event.ignore()
@@ -787,11 +924,14 @@ class Window(QMainWindow):
     def disconnect(self):
         if QMessageBox.question(self,'Disconnect Stremio?','Remove this desktop’s saved account connection?')!=QMessageBox.StandardButton.Yes:return
         if self.mini_mode:self.stop_playback()
+        NETWORK.observe(False)
         self.sync_progress();self.player.stop();self.play_title=None
         self.work(self.client.disconnect,lambda _:self.pair(),pool=WRITES)
 
     def back(self):
-        if self.isFullScreen():self.showNormal()
+        if getattr(self,'current','')=='Playing' and self.playback_view and self.playback_view.options_visible():
+            self.playback_view.close_options()
+        elif self.isFullScreen():self.showNormal()
         elif getattr(self,'current','')=='Playing':self.stop_playback()
         elif self.restore_browse_page():pass
         elif self.client.addons:self.home(self.tab)
@@ -802,10 +942,14 @@ class Window(QMainWindow):
             event.ignore();self.notice('Wait for the app update to finish before closing Luma.');return
         if self._record_dialog is not None:self._record_dialog.reject()
         self._page_serial+=1;self.generation=self._page_serial;self.clear_browse_cache()
-        self.pair_timer.stop();self.sync_progress();self.dock_player();self.player.shutdown();self.playback_sync.stop();event.accept()
+        NETWORK.observe(False)
+        self.rating_timer.stop();self.pair_timer.stop();self.sync_progress();self.dock_player();self.player.shutdown();self.playback_sync.stop();event.accept()
 
 def main():
     app=QApplication(sys.argv);app.setApplicationName('tv.luma.Fedora');app.setApplicationDisplayName('Luma TV');app.setDesktopFileName('tv.luma.Fedora');app.setWindowIcon(QIcon(str(ROOT/'luma.svg')));app.setOrganizationName('Luma');app.setStyle('Fusion');app.setStyleSheet(STYLE)
+    for face in ('medium','bold'):
+        QFontDatabase.addApplicationFont(str(ROOT/'fonts'/f'montserrat_{face}.ttf'))
+    if 'Montserrat' in QFontDatabase.families():app.setFont(QFont('Montserrat'))
     window=Window('--preview' in sys.argv,'--live' in sys.argv);window.show()
     if '--smoke' in sys.argv:
         def capture():

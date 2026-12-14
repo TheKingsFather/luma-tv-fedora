@@ -6,6 +6,9 @@ from pathlib import Path
 import tempfile
 import time
 import mpv
+from media_network import MediaRelay
+from network import display
+from urllib.parse import urlsplit
 from PyQt6.QtCore import QObject,QTimer,pyqtSignal,Qt,QByteArray,QCoreApplication
 from PyQt6.QtGui import QOpenGLContext,QSurfaceFormat
 
@@ -39,6 +42,7 @@ class Player(QObject):
     def __init__(self,parent=None):
         super().__init__(parent)
         self.engine=None;self.folder=None;self.generation=0
+        self.relay=None;self.allow_http_video=False;self.speed=1.;self.picture_size='Fit'
         self.streams=[];self.index=0;self.position=self.duration=0.
         self.paused=False;self.resume=0.;self.loading=False;self.headless=False
         self.quality='';self.quality_detail=''
@@ -57,7 +61,8 @@ class Player(QObject):
             self.ready=self.headless
             options=dict(vo='null' if self.headless else 'libmpv',osc=False,input_default_bindings=False,
                          input_vo_keyboard=False,terminal=False,config=False,idle=True,keep_open=False,
-                         hwdec='auto-safe',ytdl=False,network_timeout=15,cache=True)
+                         hwdec='auto-safe',ytdl=False,network_timeout=15,cache=True,
+                         load_scripts=False,autoload_files=False,sub_auto='no')
             if self.headless:options['ao']='null'
             self.engine=mpv.MPV(**options)
             epoch=self.generation
@@ -92,14 +97,36 @@ class Player(QObject):
         if not self.engine or not self.ready or not self.streams:return
         self.stop_recording();self.media_loaded=False;self.set_quality(None)
         stream=self.streams[self.index]
-        headers=stream.get('behaviorHints',{}).get('proxyHeaders',{}).get('request',{})
-        fields=[f'{k}: {v}' for k,v in headers.items() if '\n' not in str(k)+str(v) and '\r' not in str(k)+str(v)]
-        self.send('set_property','http-header-fields',fields)
+        self.close_relay()
+        url=stream['url']
+        if urlsplit(url).scheme in ('http','https'):
+            try:
+                self.relay=MediaRelay(stream,self.allow_http_video)
+                url=self.relay.url
+            except (OSError,ValueError):
+                self.failover()
+                return
         self.send('set_property','pause',False)
-        self.send('loadfile',stream['url'],'replace')
+        self.set_speed(self.speed)
+        self.set_picture_size(self.picture_size)
+        self.send('loadfile',url,'replace')
         self.loading=True;self.deadline=time.monotonic()+35
         self.buffering.emit(True)
-        self.message.emit('Opening '+stream.get('name',stream.get('provider','your source')))
+        self.message.emit('Opening '+display(stream.get('name',stream.get('provider','your source'))))
+
+    def close_relay(self):
+        if self.relay:
+            self.relay.close()
+            self.relay=None
+
+    def set_speed(self, speed):
+        self.speed=speed
+        self.send('set_property','speed',speed)
+
+    def set_picture_size(self, size):
+        self.picture_size=size
+        self.send('set_property','keepaspect',size!='Stretch')
+        self.send('set_property','panscan',1. if size=='Fill' else 0.)
 
     def tick(self):
         if self.recording:self.recording_changed.emit(True,str(self.recording_path))
@@ -221,6 +248,7 @@ class Player(QObject):
         self.stop_recording();self.set_quality(None)
         self.timer.stop();self.streams=[];self.loading=False;self.tracks=[];self.media_loaded=False
         self.send('stop')
+        self.close_relay()
         if self.folder:self.folder.cleanup();self.folder=None
         self.buffering.emit(False)
 
