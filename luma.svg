@@ -1,19 +1,65 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-<defs>
-<linearGradient id="bg" x1=".1" y1="0" x2=".9" y2="1"><stop stop-color="#203D51"/><stop offset=".5" stop-color="#16293E"/><stop offset="1" stop-color="#292445"/></linearGradient>
-<radialGradient id="halo" cx=".12" cy=".1" r="1"><stop stop-color="#87DCCB" stop-opacity=".22"/><stop offset="1" stop-color="#87DCCB" stop-opacity="0"/></radialGradient>
-<linearGradient id="mint" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#F0FFF9"/><stop offset=".42" stop-color="#B9F5DF"/><stop offset="1" stop-color="#5DBAB6"/></linearGradient>
-<linearGradient id="violet" x1=".1" y1="0" x2=".9" y2="1"><stop stop-color="#DFDBFF"/><stop offset=".5" stop-color="#B0A7F5"/><stop offset="1" stop-color="#7866C7"/></linearGradient>
-<linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#EAFFFF" stop-opacity=".48"/><stop offset=".5" stop-color="#EAFFFF" stop-opacity=".05"/><stop offset="1" stop-color="#B7A3F4" stop-opacity=".3"/></linearGradient>
-</defs>
-<rect x="8" y="8" width="496" height="496" rx="112" fill="url(#bg)"/>
-<rect x="8" y="8" width="496" height="496" rx="112" fill="url(#halo)"/>
-<rect x="10" y="10" width="492" height="492" rx="110" fill="none" stroke="url(#edge)" stroke-width="3"/>
-<path d="M151 127Q151 112 166 112H224V312Q224 324 236 324H368V379Q368 394 353 394H193Q151 394 151 352Z" fill="#071E2A" opacity=".55" transform="translate(0 9)"/>
-<path d="M151 127Q151 112 166 112H224V312Q224 324 236 324H368V379Q368 394 353 394H193Q151 394 151 352Z" fill="url(#mint)"/>
-<path d="M224 312Q224 324 236 324H368L303 389H193Q170 389 159 374L224 309Z" fill="#72C9BA" opacity=".3"/>
-<path d="M266 112L381 226Q393 238 381 250L331 300L280 249L296 233L215 153Z" fill="#100F30" opacity=".4" transform="translate(0 9)"/>
-<path d="M266 112L381 226Q393 238 381 250L331 300L280 249L296 233L215 153Z" fill="url(#violet)"/>
-<path d="M266 112L381 226Q387 232 387 238L353 237L240 128Z" fill="#F4EDFF" opacity=".2"/>
-<path d="M164 123H213V309" fill="none" stroke="#FFFFFF" stroke-opacity=".28" stroke-width="3" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 192 192">
+  <!-- Luma TV Android prismatic logo. Paths and gradient stops from https://github.com/TheKingsFather/luma-tv/blob/v0.8.1/app/src/main/res/drawable/icon.xml -->
+  <title>Luma TV</title>
+  <defs>
+    <linearGradient id="background" gradientUnits="userSpaceOnUse" x1="12" y1="0" x2="173" y2="192">
+      <stop offset="0" stop-color="#192638" />
+      <stop offset="0.5" stop-color="#161B33" />
+      <stop offset="1" stop-color="#1D2338" />
+    </linearGradient>
+    <radialGradient id="cyan-glow" gradientUnits="userSpaceOnUse" cx="53" cy="56" r="64">
+      <stop offset="0" stop-color="#62DBF9" stop-opacity="0.541176" />
+      <stop offset="0.48" stop-color="#4ABBCD" stop-opacity="0.207843" />
+      <stop offset="1" stop-color="#4ABBCD" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="gold-glow" gradientUnits="userSpaceOnUse" cx="140" cy="93" r="49">
+      <stop offset="0" stop-color="#FFF29D" stop-opacity="0.458824" />
+      <stop offset="0.49" stop-color="#D7CD77" stop-opacity="0.258824" />
+      <stop offset="1" stop-color="#D7CD77" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="violet-glow" gradientUnits="userSpaceOnUse" cx="61" cy="137" r="48">
+      <stop offset="0" stop-color="#AA70FE" stop-opacity="0.494118" />
+      <stop offset="0.5" stop-color="#6C5FF8" stop-opacity="0.203922" />
+      <stop offset="1" stop-color="#6C5FF8" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="monogram" gradientUnits="userSpaceOnUse" x1="45" y1="49" x2="134" y2="145">
+      <stop offset="0" stop-color="#52E3FA" stop-opacity="0.666667" />
+      <stop offset="0.5" stop-color="#6866E7" stop-opacity="0.580392" />
+      <stop offset="1" stop-color="#53F2AD" stop-opacity="0.729412" />
+    </linearGradient>
+    <linearGradient id="prism" gradientUnits="userSpaceOnUse" x1="49" y1="109" x2="155" y2="86">
+      <stop offset="0" stop-color="#9681FA" stop-opacity="0.721569" />
+      <stop offset="0.31" stop-color="#85BBF4" stop-opacity="0.678431" />
+      <stop offset="0.63" stop-color="#B9F2D2" stop-opacity="0.768627" />
+      <stop offset="1" stop-color="#FAEB96" />
+    </linearGradient>
+    <linearGradient id="prism-edge" gradientUnits="userSpaceOnUse" x1="43" y1="40" x2="152" y2="135">
+      <stop offset="0" stop-color="#AEFCFF" />
+      <stop offset="0.38" stop-color="#C9B5FF" />
+      <stop offset="0.72" stop-color="#D0EAF7" />
+      <stop offset="1" stop-color="#FFF5B0" />
+    </linearGradient>
+  </defs>
+  <g>
+    <path d="M45,2H147C171,2 190,21 190,45V147C190,171 171,190 147,190H45C21,190 2,171 2,147V45C2,21 21,2 45,2Z" fill="url(#background)" />
+    <path d="M45,2H147C171,2 190,21 190,45V147C190,171 171,190 147,190H45C21,190 2,171 2,147V45C2,21 21,2 45,2Z" fill="url(#cyan-glow)" />
+    <path d="M45,2H147C171,2 190,21 190,45V147C190,171 171,190 147,190H45C21,190 2,171 2,147V45C2,21 21,2 45,2Z" fill="url(#gold-glow)" />
+    <path d="M45,2H147C171,2 190,21 190,45V147C190,171 171,190 147,190H45C21,190 2,171 2,147V45C2,21 21,2 45,2Z" fill="url(#violet-glow)" />
+    <path d="M45,2H72.05L74,80L2,55.676V45C2,21 21,2 45,2Z" fill="#4781A1" fill-opacity="0.207843" />
+    <path d="M52.988,190H45C21,190 2,171 2,147V127.853L75,86L94,107Z" fill="#4D73A8" fill-opacity="0.188235" />
+    <path d="M94,96L190,49V139Z" fill="#E9D989" fill-opacity="0.196078" />
+    <path d="M105,87L190,70V121Z" fill="#FFF0A6" fill-opacity="0.086275" />
+    <path d="M49,37Q43,36 43,43V144Q43,150 49,150H124Q131,150 131,144V126Q131,120 125,120H73V52Z" fill="url(#monogram)" />
+    <path d="M73,54V121H123Q130,121 130,127V143Q130,149 124,149H64" fill="none" stroke="#80FFE4" stroke-opacity="0.66" stroke-width="1.8" stroke-linejoin="round" />
+    <path d="M49,37Q45,34 43,40V148Q43,157 50,154L151,102Q159,98 151,92Z" fill="url(#prism)" />
+    <path d="M46,39L94,64L76,97L44,84Z" fill="#48EAFA" fill-opacity="0.396078" />
+    <path d="M44,84L76,97L51,122L44,145Z" fill="#5980F9" fill-opacity="0.203922" />
+    <path d="M44,145L79,109L101,125L49,153Z" fill="#D084FA" fill-opacity="0.388235" />
+    <path d="M94,64L116,77L99,105L76,97Z" fill="#B5DBFD" fill-opacity="0.337255" />
+    <path d="M76,97L99,105L101,125L79,109Z" fill="#8782B6" fill-opacity="0.364706" />
+    <path d="M99,105L116,77L136,88L151,96L118,107Z" fill="#F5FFD0" fill-opacity="0.462745" />
+    <path d="M99,105L118,107L151,96L151,102L101,125Z" fill="#E6F9B5" fill-opacity="0.54902" />
+    <path d="M49,37Q45,34 43,40V148Q43,157 50,154L151,102Q159,98 151,92Z" fill="none" stroke-width="2.15" stroke-linejoin="round" stroke="url(#prism-edge)" />
+  </g>
+  <path d="M45,2H147C171,2 190,21 190,45V147C190,171 171,190 147,190H45C21,190 2,171 2,147V45C2,21 21,2 45,2Z" fill="none" stroke="#7490A8" stroke-opacity="0.55" stroke-width="2.4" />
 </svg>

@@ -38,7 +38,12 @@ class ArtworkTests(unittest.TestCase):
 
     def test_logo_renders_at_launcher_sizes(self):
         icon=QIcon(str(Path(__file__).parents[1]/'luma.svg'))
-        for size in (16,32,64,512):self.assertFalse(icon.pixmap(size,size).isNull())
+        for size in (16,32,42,64,118,512):
+            with self.subTest(size=size):
+                image=icon.pixmap(size,size).toImage()
+                self.assertFalse(image.isNull())
+                self.assertLess(image.pixelColor(0,0).alpha(),64)
+                self.assertEqual(image.pixelColor(size//2,size//2).alpha(),255)
 
     def test_hover_debounce_expansion_and_collapse_preserve_height(self):
         card=MediaCard({'name':'Movie','type':'movie'},lambda:None);card.show()

@@ -1,3 +1,7 @@
+# Luma TV 0.8.2 for macOS
+
+The Android TV prismatic Luma logo now appears in the Mac app, on the launch screen, and in the Dock and Finder. On an Intel Mac with macOS 13 or newer, install from **Settings → Check for app updates**.
+
 # Luma TV 0.8.1 for macOS
 
 - Scroll through poster rows with the arrow keys, go left from the first poster to open **View all**, and return from Details to the same poster. The Home title and backdrop follow focus. Movie posters show IMDb scores when available.

@@ -1,20 +1,20 @@
-> **Luma TV 0.8.1 for macOS** brings browsing, playback and privacy updates from Android TV. [Download](https://github.com/TheKingsFather/luma-tv-fedora/releases/tag/v0.8.1).
+> **Luma TV 0.8.2 for macOS** adds the Android TV prismatic logo to the desktop app and its macOS icon. [Download](https://github.com/TheKingsFather/luma-tv-fedora/releases/tag/v0.8.2).
 >
 > The macOS updater uses public GitHub Releases and verifies each download before installation. Account data and preferences remain in their existing locations.
 
 # Luma TV for Fedora and macOS
 
-Native Qt desktop edition of Luma, with the teal/violet glass theme, Stremio QR pairing and mpv video playback. Version 0.8.1.
+Native Qt desktop edition of Luma, with the teal/violet glass theme, Stremio QR pairing and mpv video playback. Version 0.8.2.
 
-Source repository: [TheKingsFather/luma-tv-fedora](https://github.com/TheKingsFather/luma-tv-fedora) (private).
+Source repository: [TheKingsFather/luma-tv-fedora](https://github.com/TheKingsFather/luma-tv-fedora).
 
 To install from a clone, follow the Fedora dependency instructions below, then run `python3 install.py` and `./launch.sh`. Release source archives and validation results are in `artifacts/`. Personal account and pairing screenshots remain local; the included embedded-player preview uses a generated test clip.
 
 ## macOS download
 
-Download the [0.8.1 macOS release](https://github.com/TheKingsFather/luma-tv-fedora/releases/tag/v0.8.1):
+Download the [0.8.2 macOS release](https://github.com/TheKingsFather/luma-tv-fedora/releases/tag/v0.8.2):
 
-- **Intel Mac, macOS 13 Ventura or newer:** `Luma-TV-0.8.1-macOS-x86_64.dmg`
+- **Intel Mac, macOS 13 Ventura or newer:** `Luma-TV-0.8.2-macOS-x86_64.dmg`
 - **Fedora x86_64:** see the [0.6.0 release](https://github.com/TheKingsFather/luma-tv-fedora/releases/tag/v0.6.0) for the AppImage and source archive.
 
 Open the DMG and drag **Luma TV** into **Applications**. Python, Qt, and libmpv
