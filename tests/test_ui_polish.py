@@ -102,7 +102,7 @@ class PolishTests(unittest.TestCase):
         finally:
             menu.close()
 
-    def test_update_check_private_token_retry_and_current_release(self):
+    def test_public_update_check_retries_and_shows_current_release(self):
         from PyQt6.QtWidgets import QPushButton,QLineEdit,QLabel
         import updater
         pending=[]
@@ -110,12 +110,13 @@ class PolishTests(unittest.TestCase):
         self.window.check_updates()
         dialog=self.window._update_dialog
         self.assertEqual(pending[-1][3]['token'],-1)
-        pending[-1][2](updater.AuthenticationRequired('Private repository needs a token.'))
-        field=dialog.findChild(QLineEdit)
-        self.assertFalse(field.isHidden())
-        self.assertEqual(field.echoMode(),QLineEdit.EchoMode.Password)
-        action=next(b for b in dialog.findChildren(QPushButton) if b.text()=='Check with token')
-        field.setText('test-only-token');action.click()
+        with patch.object(updater,'check',return_value=None) as check:
+            self.assertIsNone(pending[-1][0]())
+            check.assert_called_once_with(luma.VERSION)
+        pending[-1][2](updater.UpdateError('Public release unavailable.'))
+        self.assertIsNone(dialog.findChild(QLineEdit))
+        action=next(b for b in dialog.findChildren(QPushButton) if b.text()=='Try again')
+        action.click()
         self.assertEqual(len(pending),2)
         pending[-1][1](None)
         self.assertTrue(any('up to date' in label.text() for label in dialog.findChildren(QLabel)))

@@ -36,16 +36,6 @@ def target():
         return Path(image).resolve()
     raise UpdateError('In-app installation requires the packaged macOS app or Fedora AppImage. Download that edition from GitHub Releases first.')
 
-def local_token():
-    token = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN', '')
-    cli=shutil.which('gh')
-    if not cli:
-        cli=next((str(p) for p in (Path.home()/'.local/bin/gh',Path('/opt/homebrew/bin/gh'),Path('/usr/local/bin/gh')) if p.is_file() and os.access(p,os.X_OK)),None)
-    if not token and cli:
-        result = subprocess.run([cli,'auth','token'],capture_output=True,text=True,timeout=10)
-        if result.returncode == 0:token = result.stdout.strip()
-    return token
-
 def get(path, token='', binary=False):
     # Never use a server-supplied URL for an authenticated request.
     headers = {'Accept':'application/octet-stream' if binary else 'application/vnd.github+json',
@@ -54,7 +44,7 @@ def get(path, token='', binary=False):
     response = requests.get(API+path,headers=headers,timeout=(10,60),stream=binary)
     if response.status_code in (401,403,404):
         response.close()
-        raise AuthenticationRequired('GitHub could not grant release access. This private repository needs a token with Contents: Read permission.')
+        raise AuthenticationRequired('GitHub did not grant access to the public release. Try again later.')
     try:response.raise_for_status()
     except requests.RequestException:
         response.close();raise UpdateError('GitHub could not complete the update request. Try again later.') from None

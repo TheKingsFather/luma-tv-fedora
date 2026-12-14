@@ -1,4 +1,6 @@
 """Aspect-aware artwork and a grid that follows the available viewport width."""
+import math
+
 from PyQt6.QtCore import Qt, QRectF, QSize, QTimer, QPropertyAnimation, QEasingCurve, pyqtProperty, pyqtSignal
 from PyQt6.QtGui import QPainter, QPainterPath, QColor, QPixmap, QLinearGradient
 from PyQt6.QtWidgets import QLabel, QFrame, QWidget, QVBoxLayout, QGridLayout, QSizePolicy, QLayout, QScrollArea, QHBoxLayout
@@ -21,7 +23,7 @@ class Artwork(QLabel):
     """Paint the complete source inside the frame, never a centre-cropped derivative."""
     def __init__(self, title):
         super().__init__(title)
-        self.source = QPixmap();self.preview=QPixmap();self.logo=QPixmap();self.progress=0.;self.metadata=""
+        self.source = QPixmap();self.preview=QPixmap();self.logo=QPixmap();self.progress=0.;self.metadata="";self.rating=""
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setWordWrap(True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -71,8 +73,17 @@ class Artwork(QLabel):
             font=p.font();font.setPixelSize(11);font.setBold(False);p.setFont(font);p.setPen(QColor('#C7F8E5'))
             p.drawText(QRectF(14,bounds.height()-38,text_width,24),Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter,p.fontMetrics().elidedText(self.metadata,Qt.TextElideMode.ElideRight,text_width))
 
+
+        if self.rating:
+            p.setOpacity(1)
+            font=p.font();font.setPixelSize(13);font.setBold(True);p.setFont(font)
+            badge=QRectF(8,8,56,24)
+            p.setPen(Qt.PenStyle.NoPen);p.setBrush(QColor('#152035'));p.drawRoundedRect(badge,8,8)
+            p.setPen(QColor('#FFD568'));p.drawText(badge,Qt.AlignmentFlag.AlignCenter,self.rating)
+
 class MediaCard(QFrame):
     preview_requested=pyqtSignal()
+    highlighted=pyqtSignal()
     geometry_changed=pyqtSignal()
     navigation_requested=pyqtSignal(int)
     def __init__(self, title, activate, width=144):
@@ -90,6 +101,7 @@ class MediaCard(QFrame):
         self.setToolTip(title.get('name','Untitled'))
         box = QVBoxLayout(self);box.setContentsMargins(6,6,6,10);box.setSpacing(9)
         self.art = Artwork(title.get('name',''))
+        self.set_rating(title.get('imdbRating'))
         self.art.metadata=' · '.join(str(v) for v in (title.get('releaseInfo'),str(title.get('type','')).title(),title.get('imdbRating')) if v)
         box.addWidget(self.art)
         self.caption = QLabel(title.get('name','Untitled'))
@@ -101,6 +113,16 @@ class MediaCard(QFrame):
         self.caption.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         box.addWidget(self.caption)
         self.resize_content(width)
+
+    def set_rating(self, value):
+        try:
+            score=float(value)
+        except (ValueError,TypeError):
+            return
+        if self.title.get('type','movie')=='movie' and math.isfinite(score) and 0<score<=10:
+            self.art.rating=f'★ {score:.1f}'
+            self.setAccessibleDescription(f'IMDb {score:.1f} out of 10')
+            self.art.update()
 
     def resize_content(self,width):
         self.base_width=width
@@ -148,7 +170,7 @@ class MediaCard(QFrame):
         self.delay.start()
 
     def enterEvent(self,event):
-        self._hovered=True;self.schedule_preview();super().enterEvent(event)
+        self._hovered=True;self.highlighted.emit();self.schedule_preview();super().enterEvent(event)
 
     def leaveEvent(self,event):
         self._hovered=False
@@ -156,7 +178,7 @@ class MediaCard(QFrame):
         super().leaveEvent(event)
 
     def focusInEvent(self,event):
-        self._focused=True;self.schedule_preview();super().focusInEvent(event)
+        self._focused=True;self.highlighted.emit();self.schedule_preview();super().focusInEvent(event)
 
     def focusOutEvent(self,event):
         self._focused=False
@@ -186,8 +208,8 @@ class MediaCard(QFrame):
 
 class CardRow(QScrollArea):
     """A horizontal shelf whose neighbours move with the selected card."""
-    def __init__(self,cards):
-        super().__init__();self.cards=cards
+    def __init__(self,cards,view_all=None):
+        super().__init__();self.cards=cards;self.view_all=view_all
         self.setWidgetResizable(False);self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.content=QWidget();self.box=QHBoxLayout(self.content)
         self.box.setContentsMargins(2,4,2,8);self.box.setSpacing(16)
@@ -217,6 +239,9 @@ class CardRow(QScrollArea):
                     parent=parent.parentWidget()
             return
         if key not in (Qt.Key.Key_Left,Qt.Key.Key_Right):return
+        if index==0 and key==Qt.Key.Key_Left and self.view_all:
+            self.view_all.setFocus(Qt.FocusReason.OtherFocusReason)
+            return
         target=index+(-1 if key==Qt.Key.Key_Left else 1)
         if 0<=target<len(self.cards):
             card=self.cards[target];card.setFocus(Qt.FocusReason.OtherFocusReason);self.ensureWidgetVisible(card,16,0)

@@ -11,10 +11,35 @@ import re
 import shutil
 import subprocess
 import sys
+from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build/macos'
 DIST = ROOT / 'dist/macos'
+FONT_SOURCE = 'https://raw.githubusercontent.com/TheKingsFather/luma-tv/36c52b23b248915dc2d6d698ae6c49c6067f6141/app/src/main/res/font/'
+FONT_DIGESTS = {
+    'montserrat_bold.ttf': 'bc6e854971cea46b463be6f9eef4d9cd52f51cfc1fc0dd90c9d3e6483dc0ec61',
+    'montserrat_medium.ttf': 'dae47428bb041f9716604e0e07b5b0c8585b3bdd8183362f75c69fe7bb3cfaf4',
+}
+
+
+def prepare_fonts():
+    folder = BUILD / 'fonts'
+    folder.mkdir(exist_ok=True)
+    for name, digest in FONT_DIGESTS.items():
+        target = folder / name
+        local = ROOT / 'fonts' / name
+        if local.is_file():
+            data = local.read_bytes()
+        else:
+            with urlopen(FONT_SOURCE + name, timeout=20) as response:
+                data = response.read(1024 * 1024)
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise RuntimeError(f'Font checksum mismatch: {name}')
+        target.write_bytes(data)
+    shutil.copy2(ROOT / 'fonts' / 'Montserrat-OFL.txt', folder)
+    return folder
+
 
 
 def run(*args, **kwargs):
@@ -92,6 +117,7 @@ def main():
         '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-shortest', fixture)
     import certifi
+    fonts = prepare_fonts()
     command = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean',
                '--windowed', '--onedir', '--name', 'Luma TV',
                '--osx-bundle-identifier', 'tv.luma.desktop',
@@ -100,7 +126,8 @@ def main():
                '--distpath', str(DIST), '--workpath', str(BUILD / 'pyinstaller'),
                '--specpath', str(BUILD), '--add-binary', f'{mpv}:.',
                '--add-data', f'{ROOT / "luma.svg"}:.',
-               '--add-data', f'{ROOT / "chevron.svg"}:.',
+               '--add-data', f'{ROOT / "chevron.svg"}:.' ,
+               '--add-data', f'{fonts}:fonts',
                '--add-data', f'{fixture}:.',
                '--add-data', f'{certifi.where()}:.' ,
                '--hidden-import', 'keyring.backends.macOS',
