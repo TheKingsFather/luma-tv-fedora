@@ -9,7 +9,7 @@ permissions:
   contents: read
 concurrency:
   group: release-macos-0.8.1
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   macos:
     strategy:
@@ -26,11 +26,11 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install build dependencies
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
-          brew install ffmpeg
-          python -m pip install -r packaging/macos/requirements.txt
+          python -m pip install -r packaging/macos/requirements.txt imageio-ffmpeg==0.6.0
+          mkdir -p "$RUNNER_TEMP/luma-bin"
+          ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/luma-bin/ffmpeg"
+          echo "$RUNNER_TEMP/luma-bin" >> "$GITHUB_PATH"
       - name: Prepare Ventura-compatible Intel media libraries
         if: matrix.arch == 'x86_64'
         env:
