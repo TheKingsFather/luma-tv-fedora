@@ -170,6 +170,7 @@ class PlaybackView(QWidget):
             panel.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation)
         for widget in [self,self.video,self.overlay]+self.overlay.findChildren(QWidget)+[self.mini_overlay]+self.mini_overlay.findChildren(QWidget):
             widget.setMouseTracking(True);widget.installEventFilter(self)
+        player.media_reset.connect(self.reset_preview)
         player.changed.connect(self.update_state);player.message.connect(self.show_message);player.buffering.connect(self.set_buffering)
         player.recording_changed.connect(self.update_recording);player.recording_saved.connect(self.recording_saved);player.recording_error.connect(lambda text:self.recording_notice(text,True))
         player.quality_changed.connect(self.update_quality)
@@ -254,6 +255,14 @@ class PlaybackView(QWidget):
 
     def open_recordings(self):
         if self.last_recording:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_recording.parent)))
+
+    def reset_preview(self):
+        self.frames.clear()
+        self.thumbnail.clear()
+        self.preview_time.clear()
+        self.preview.hide()
+        self.source.clear()
+        self.source.setToolTip('')
 
     def sample_frame(self, position):
         # Use only decoded frames from this playback session. Never reopen a stream.

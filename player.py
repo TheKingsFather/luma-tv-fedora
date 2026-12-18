@@ -35,6 +35,7 @@ class Player(QObject):
     quality_changed=pyqtSignal(str,str)
     buffering=pyqtSignal(bool)
     release_surface=pyqtSignal()
+    media_reset=pyqtSignal()
     recording_changed=pyqtSignal(bool,str)
     recording_saved=pyqtSignal(str)
     recording_error=pyqtSignal(str)
@@ -95,6 +96,7 @@ class Player(QObject):
 
     def load(self):
         if not self.engine or not self.ready or not self.streams:return
+        self.media_reset.emit()
         self.stop_recording();self.media_loaded=False;self.set_quality(None)
         stream=self.streams[self.index]
         self.close_relay()
@@ -245,6 +247,7 @@ class Player(QObject):
         self.stop_recording();self.send('seek',max(0,position),'absolute')
     def stop(self):
         """Unload media while retaining the window's single native render context."""
+        self.media_reset.emit()
         self.stop_recording();self.set_quality(None)
         self.timer.stop();self.streams=[];self.loading=False;self.tracks=[];self.media_loaded=False
         self.send('stop')
