@@ -18,12 +18,15 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QStackedWidget, QWidget,
 from backend import Client, request, browseable, extra, future_video, UA, LIVE_TYPES, catalog_choices, addon_id
 from network import NETWORK, display
 import updater
+import discovery
+from PyQt6.QtCore import QUrl
+from PyQt6.QtGui import QDesktopServices
 from player import Player
 from cards import MediaCard, Artwork, ResponsiveGrid, CardRow
 from player_view import PlaybackView,MiniPlayer
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '0.8.2'
+VERSION = '0.9.0'
 POOL = futures.ThreadPoolExecutor(8)
 IMAGES = futures.ThreadPoolExecutor(4)
 WRITES = futures.ThreadPoolExecutor(1)
@@ -68,14 +71,18 @@ class Ambient(QWidget):
         self.art = None
     def paintEvent(self, event):
         p = QPainter(self)
+        theme = self.window().theme
+        if theme == 'Cinema OLED':
+            p.fillRect(self.rect(), QColor('black'))
+            return
         p.fillRect(self.rect(), QColor('#0A1422'))
         for x,y,r,color in ((.05,.4,.9,'#163C49'),(.9,.2,.75,'#302A51'),(.6,1,.7,'#143C3D')):
             grad = QRadialGradient(self.width()*x,self.height()*y,self.width()*r)
             grad.setColorAt(0,QColor(color));grad.setColorAt(1,QColor(10,20,34,0))
             p.fillRect(self.rect(),grad)
-        if self.art:
+        if self.art and not self.art.isNull():
             art=self.art.scaled(self.size(),Qt.AspectRatioMode.KeepAspectRatioByExpanding,Qt.TransformationMode.SmoothTransformation)
-            p.setOpacity(.6);p.drawPixmap((self.width()-art.width())//2,0,art);p.setOpacity(1)
+            p.setOpacity(.95 if theme == 'Adaptive' else .6);p.drawPixmap((self.width()-art.width())//2,0,art);p.setOpacity(1)
             grad=QLinearGradient(0,0,self.width(),self.height())
             grad.setColorAt(0,QColor(7,20,32,245));grad.setColorAt(.55,QColor(7,20,32,170));grad.setColorAt(1,QColor(7,20,32,235));p.fillRect(self.rect(),grad)
 
@@ -158,6 +165,7 @@ class Window(QMainWindow):
         self.resize(1360,860);self.setMinimumSize(980,700)
         self._update_busy=False;self._update_dialog=None
         self.client=Client();self.settings=QSettings('Luma','Desktop');self.generation=0
+        self.theme = self.settings.value('theme', 'Liquid Glass')
         self.bus=Signals();self.bus.done.connect(self.deliver)
         self.pair_timer=QTimer(self);self.pair_timer.setInterval(2500);self.pair_timer.timeout.connect(self.poll_pair)
         self.player=Player(self);self.player.changed.connect(self.playback_changed);self.player.finished.connect(self.playback_finished);self.player.message.connect(self.notice)
@@ -298,7 +306,23 @@ class Window(QMainWindow):
             pane=glass();links=QHBoxLayout(pane);links.setContentsMargins(6,5,6,5);links.setSpacing(3)
             for name in ('Home','Movies','Series','Live','Library'):
                 b=button(name,lambda _,n=name:self.home(n));b.setFixedHeight(42);b.setStyleSheet('border-radius:21px;padding:0 22px;');b.setCheckable(True);b.setChecked(name==self.tab);links.addWidget(b)
-            row.addWidget(pane);row.addStretch();row.addWidget(button('⌕  Search',self.search_page));row.addWidget(button('⚙',self.settings_page))
+            row.addWidget(pane);row.addStretch()
+            for link in pane.findChildren(QPushButton):
+                link.setStyleSheet('border-radius:21px;padding:0 13px;')
+            clock = label(time.strftime('%H:%M'), 15, '#C0F4E1', True)
+            clock.setWordWrap(False)
+            timer = QTimer(clock)
+            timer.timeout.connect(lambda: clock.setText(time.strftime('%H:%M')))
+            timer.start(10000)
+            row.addWidget(clock)
+            row.addWidget(button('Search',self.search_page))
+            initial = (self.client.state.get('name') or '⚙')[:1].upper() if self.client.connected else '⚙'
+            profile = button(initial, self.settings_page)
+            profile.setFixedWidth(42)
+            profile.setStyleSheet('border-radius:21px;padding:0;')
+            profile.setAccessibleName('Profile and settings')
+            profile.setToolTip('Profile and settings')
+            row.addWidget(profile)
         elif back:
             if sys.platform!='darwin':row.addWidget(button('←  Back',self.back))
         else:
@@ -394,20 +418,49 @@ class Window(QMainWindow):
         self.tab=tab;self.page(remember=False);self.current='Home';self.header(nav=True)
         self.hero_title=label('Live TV & events' if tab=='Live' else 'A world worth getting lost in.',40,bold=True);self.hero_meta=label('YOUR LIVE ADD-ONS' if tab=='Live' else 'YOUR NEXT GREAT WATCH',12,'#C0F4E1',True);self.hero_desc=label('Your channels and live events, together in one place.' if tab=='Live' else 'Your films, series and favourites, together in a different light.',16,'#AEBED1');self.hero_desc.setMaximumWidth(800)
         hero=QVBoxLayout();hero.setSpacing(12);hero.addSpacing(12);hero.addWidget(self.hero_meta);hero.addWidget(self.hero_title);hero.addWidget(self.hero_desc);hero.addSpacing(10);self.layout.addLayout(hero)
+        actions = QHBoxLayout()
+        root = self.root
+        root.play = button('Play', self.play_hero, True)
+        root.trailer = button('Trailer', lambda: self.open_trailer(self.hero))
+        root.details = button('Details', lambda: self.details(self.hero))
+        for control in (root.play, root.trailer, root.details):
+            control.hide()
+            actions.addWidget(control)
+        root.channels = {}
+        if tab == 'Live':
+            actions.addWidget(button('Programme guide', lambda: self.guide(root.channels)))
+        actions.addStretch()
+        def focus_row():
+            for row in root.findChildren(CardRow):
+                if row.cards:
+                    row.cards[0].setFocus()
+                    break
+        for control in (root.play, root.trailer, root.details):
+            QShortcut(QKeySequence('Down'), control, context=Qt.ShortcutContext.WidgetShortcut, activated=focus_row)
+        hero.addLayout(actions)
         rows=self.scroll()
         def populate(_=None):self.populate_home(tab,rows)
         if tab=='Live' and self.client.connected:
             loading=label('Loading your live channels…',20,'#AEBED1');rows.addWidget(loading)
             def ready(_=None):loading.hide();populate()
             self.work(self.client.refresh_addons,ready,lambda _:(self.notice('Couldn’t refresh add-ons. Showing the saved live catalogs.'),ready()))
-        elif not self.client.addons:
+        elif not self.client.addons and tab != 'Library':
             self.work(self.client.refresh,populate)
         else:populate()
 
     def populate_home(self,tab,rows):
         if tab=='Library':
             if not self.client.connected:rows.addWidget(label('Connect Stremio to see your saved titles.',22));rows.addWidget(button('Connect Stremio',self.pair));return
-            self.add_row(rows,'Your library',self.client.library());return
+            for name, items in discovery.library_rows(self.client):
+                if not items:
+                    continue
+                if not self.hero:
+                    self.set_hero(items[0])
+                self.add_row(rows, name, items, lambda _, n=name, values=items: self.collection(n, values))
+            if not self.hero:
+                rows.addWidget(label('Saved titles and viewing progress will appear here.', 18))
+            rows.addStretch()
+            return
         continuing=self.client.library(True)
         if continuing and tab=='Home':self.add_row(rows,'Continue watching',continuing)
         choices=catalog_choices(self.client.addons,tab)
@@ -416,6 +469,9 @@ class Window(QMainWindow):
             row_name=catalog.get('name','Catalog')+(' · '+addon.get('manifest',{}).get('name','Live add-on') if tab=='Live' else '')
             section=QWidget();box=QVBoxLayout(section);box.setContentsMargins(0,0,0,0);loading=label(row_name+' · Loading…',18);box.addWidget(loading);rows.addWidget(section)
             def loaded(items,box=box,loading=loading,addon=addon,catalog=catalog):
+                if tab == 'Live':
+                    for item in items:
+                        self.root.channels[discovery.channel_key(item)] = item
                 loading.hide();self.add_row(box,catalog.get('name',catalog['id'])+' · '+(addon.get('manifest',{}).get('name','Live add-on') if tab=='Live' else 'Series' if catalog.get('type')=='series' else 'Movies' if catalog.get('type')=='movie' else catalog.get('type','')),items,lambda:self.catalog_page(addon,catalog))
                 if items and not self.hero:self.set_hero(items[0])
             self.work(lambda a=addon,c=catalog:self.client.catalog(a,c),loaded,lambda _,w=loading,n=row_name:w.setText(n+' · Unavailable. Refresh to try again.'))
@@ -426,14 +482,92 @@ class Window(QMainWindow):
                     rows.addWidget(label(manifest.get('name','Live add-on')+' · This add-on currently publishes no catalogs. Enable its TV catalogs in the provider’s Stremio configuration, then refresh here.',15,'#AEBED1'))
         rows.addStretch();self.layout.addWidget(label('YOUR STREMIO  ·  '+('Connected as '+self.client.state['name'] if self.client.connected else 'Preview · Connect in Settings')+'                 F11  Fullscreen    Ctrl+F  Search',11,'#91A7BA'))
 
+    def collection(self, name, items):
+        self.page()
+        self.current = 'Catalog'
+        self.header(back=True)
+        self.layout.addWidget(label(name, 34, bold=True))
+        self.grid(self.scroll(), items)
+
+    def open_trailer(self, title):
+        url = discovery.trailer(title)
+        if url:
+            QDesktopServices.openUrl(QUrl(url))
+
+    def play_hero(self):
+        title = self.hero
+        if title.get('type') == 'series':
+            self.details(title)
+        else:
+            self.sources(title, title.get('id') or title.get('_id'))
+
+    def guide(self, channels):
+        self.page()
+        self.current = 'Catalog'
+        self.header(back=True)
+        self.layout.addWidget(label('Programme guide', 34, bold=True))
+        filters = QComboBox()
+        filters.addItems(['All channels', 'Favourites', 'Recently watched'])
+        self.layout.addWidget(filters, alignment=Qt.AlignmentFlag.AlignLeft)
+        rows = self.scroll()
+
+        def render():
+            while rows.count():
+                widget = rows.takeAt(0).widget()
+                if widget:
+                    widget.deleteLater()
+            favourites = self.settings.value('liveFavourites', [], type=list)
+            recent = self.settings.value('liveRecent', [], type=list)
+            keys = (channels, favourites, recent)[filters.currentIndex()]
+            for key in list(keys):
+                if key not in channels:
+                    continue
+                title = channels[key]
+                now, upcoming = discovery.programme(title)
+                panel = glass()
+                row = QHBoxLayout(panel)
+                star = button('★' if key in favourites else '☆', lambda _, k=key: toggle(k))
+                star.setAccessibleName('Toggle favourite ' + title.get('name', ''))
+                row.addWidget(star)
+                row.addWidget(button(title.get('name', 'Channel')[:30], lambda _, t=title: self.details(t)), 2)
+                row.addWidget(label('Now   ' + (now or '—'), 15, '#C7F8E5', True), 3)
+                row.addWidget(label('Next   ' + (upcoming or '—'), 14, '#AEBED1'), 3)
+                rows.addWidget(panel)
+            if not rows.count():
+                rows.addWidget(label('No channels in this view yet.', 17))
+            rows.addStretch()
+
+        def toggle(key):
+            saved = self.settings.value('liveFavourites', [], type=list)
+            if key in saved:
+                saved.remove(key)
+            else:
+                saved.append(key)
+            self.settings.setValue('liveFavourites', saved)
+            render()
+
+        filters.currentIndexChanged.connect(render)
+        timer = QTimer(filters)
+        timer.timeout.connect(render)
+        timer.start(60000)
+        render()
+
     def set_hero(self,title):
         if self.hero is title:return
         self.hero_image_request+=1
         request_id=self.hero_image_request
         self.root.art=QPixmap();self.root.update()
+        self.root.play.setText('Episodes' if title.get('type') == 'series' else '▶  Play')
+        self.root.play.show()
+        self.root.details.show()
+        self.root.trailer.setVisible(bool(discovery.trailer(title)))
         self.hero=title;self.hero_title.setText(title.get('name','Untitled'))
         self.hero_meta.setText(title.get('type','movie').upper()+'   ·   '+str(title.get('releaseInfo','YOUR STREMIO')))
-        self.hero_desc.setText(title.get('description','Choose a title, find your source and settle in.')[:300])
+        description = ' '.join((title.get('description') or 'Choose a title, find your source and settle in.').split())
+        if len(description) > 230:
+            description = description[:230].rsplit(' ', 1)[0] + '…'
+        self.hero_desc.setText(description)
+        self.hero_desc.setMinimumHeight(self.hero_desc.heightForWidth(800))
         self.image(title.get('background',''),self.hero_title,backdrop=True,current=lambda:request_id==self.hero_image_request)
 
     def add_row(self,parent,name,items,more=None):
@@ -448,6 +582,9 @@ class Window(QMainWindow):
 
     def poster(self,title,width=144):
         card=MediaCard(title,lambda:self.details(title),width)
+        ident = title.get('id') or title.get('_id')
+        state = self.client.state['library'].get(ident, title).get('state') or {}
+        card.art.watched = discovery.progress(state)
         self.image(title.get('poster',''),card.art,width,card.art.height())
         def artwork(meta):
             if sip.isdeleted(card):return
@@ -533,6 +670,8 @@ class Window(QMainWindow):
         ident=title.get('id',title.get('_id'));state=self.client.state['library'].get(ident,{}).get('state',{})
         video=state.get('video_id') or next((v['id'] for v in videos if v.get('season',0)>0 and not future_video(v)),ident)
         actions=QHBoxLayout();actions.addWidget(button('▶  Resume' if self.client.resume(ident,video) else '▶  Watch now',lambda:self.sources(title,video),True));actions.addWidget(button('Choose source',lambda:self.sources(title,video,choose=True)))
+        if discovery.trailer(title):
+            actions.addWidget(button('Trailer', lambda: self.open_trailer(title)))
         if self.client.connected:
             saved=button('✓  In library' if self.client.saved(ident) else '＋  Library',lambda:self.work(lambda:self.client.toggle(title),lambda yes:saved.setText('✓  In library' if yes else '＋  Library'),pool=WRITES));actions.addWidget(saved)
         actions.addStretch();self.layout.addLayout(actions)
@@ -571,6 +710,10 @@ class Window(QMainWindow):
         position=self.client.resume(title.get('id',title.get('_id')),video) if resume is None else resume
         try:
             self.player.start(streams,index,position);self.now_playing()
+            if not self.client.private_viewing and title.get('type') in LIVE_TYPES:
+                key = discovery.channel_key(title)
+                recent = self.settings.value('liveRecent', [], type=list)
+                self.settings.setValue('liveRecent', [key] + [k for k in recent if k != key][:19])
             if not self.client.private_viewing and self.settings.value('prefetchSubtitles',False,type=bool):
                 self.load_subtitle_choices()
         except Exception:
@@ -652,8 +795,34 @@ class Window(QMainWindow):
                 if automatic and self.episode_count>=2:
                     if QMessageBox.question(self,'Still watching?','Your next episode is ready. Keep watching?')!=QMessageBox.StandardButton.Yes:return
                     self.episode_count=0
+                if automatic and not self.confirm_next(next_v):
+                    return
                 self.episode_count+=1;self.sources(self.play_title,next_v['id'],included=next_v.get('streams'));return
         self.notice('You’re all caught up.')
+
+    def confirm_next(self, episode):
+        dialog = QDialog(self.mini_window if self.mini_mode else self)
+        dialog.setWindowTitle('Up next')
+        box = QVBoxLayout(dialog)
+        box.addWidget(label(episode.get('title') or 'Next episode', 22, bold=True))
+        play = button('', dialog.accept, True)
+        box.addWidget(play)
+        box.addWidget(button('Cancel', dialog.reject))
+        remaining = 6
+        def tick():
+            nonlocal remaining
+            remaining -= 1
+            play.setText(f'Play now  ·  {remaining}s')
+            if not remaining:
+                dialog.accept()
+        timer = QTimer(dialog)
+        timer.timeout.connect(tick)
+        tick()
+        timer.start(1000)
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        timer.stop()
+        dialog.deleteLater()
+        return accepted
 
     def tracks(self):
         view=self.playback_view
@@ -800,7 +969,20 @@ class Window(QMainWindow):
 
     def settings_page(self):
         self.page();self.current='Settings';self.header(back=True);self.layout.addWidget(label('Make yourself at home.',36,bold=True))
-        panel=glass();box=QVBoxLayout(panel);box.setContentsMargins(28,25,28,25);box.setSpacing(20)
+        rows = self.scroll()
+        panel=glass();box=QVBoxLayout(panel);box.setContentsMargins(28,25,28,25);box.setSpacing(14)
+        themes = QComboBox()
+        themes.setAccessibleName('Theme')
+        themes.addItems(['Liquid Glass', 'Cinema OLED', 'Adaptive'])
+        themes.setCurrentText(self.theme)
+        def apply_theme(name):
+            self.theme = name
+            self.settings.setValue('theme', name)
+            for page in self.stack.findChildren(Ambient):
+                page.update()
+        themes.currentTextChanged.connect(apply_theme)
+        box.addWidget(label('THEME', 12, '#C0F4E1', True))
+        box.addWidget(themes)
         box.addWidget(label('YOUR STREMIO',12,'#C0F4E1',True));box.addWidget(label(self.client.state['name'] if self.client.connected else 'A cinema with your name on it.',26,bold=True));box.addWidget(label(f'{len(self.client.addons)} add-ons · Library sync enabled' if self.client.connected else 'Scan a code to connect your library and add-ons.',15,'#AEBED1'))
         box.addWidget(button('Refresh Stremio' if self.client.connected else 'Connect Stremio',lambda:self.refresh_stremio() if self.client.connected else self.pair(),True))
         if self.client.connected:box.addWidget(button('Disconnect this desktop',self.disconnect))
@@ -808,7 +990,7 @@ class Window(QMainWindow):
             enabled=self.settings.value(key,default,type=bool);b=button(name+('  ·  On' if enabled else '  ·  Off'),lambda _,k=key,e=enabled:(self.settings.setValue(k,not e),self.settings_page()));box.addWidget(b)
         box.addWidget(button('Privacy',self.privacy_page))
         box.addWidget(button('Check for app updates',self.check_updates))
-        box.addWidget(label('Manage add-ons in Stremio on your phone, then refresh them here.',13,'#AEBED1'));self.layout.addWidget(panel);self.layout.addStretch();platform_name='macOS' if sys.platform=='darwin' else 'Fedora';self.layout.addWidget(label(f'Luma TV for {platform_name}  {VERSION}    ·    F11 fullscreen    ·    Playback powered by mpv',12,'#A2B8C9'))
+        box.addWidget(label('Manage add-ons in Stremio on your phone, then refresh them here.',13,'#AEBED1'));rows.addWidget(panel);rows.addStretch();platform_name='macOS' if sys.platform=='darwin' else 'Fedora';self.layout.addWidget(label(f'Luma TV for {platform_name}  {VERSION}    ·    F11 fullscreen    ·    Playback powered by mpv',12,'#A2B8C9'))
 
     def apply_privacy(self):
         private=self.settings.value('privateViewing',False,type=bool)

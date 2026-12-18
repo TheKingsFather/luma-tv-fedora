@@ -1,0 +1,115 @@
+name: Publish Luma TV 0.9.0 for macOS
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/macos-0.9.0.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-macos-0.9.0
+  cancel-in-progress: true
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: |
+          python -m pip install -r packaging/macos/requirements.txt imageio-ffmpeg==0.6.0
+          mkdir -p "$RUNNER_TEMP/luma-bin"
+          ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/luma-bin/ffmpeg"
+          echo "$RUNNER_TEMP/luma-bin" >> "$GITHUB_PATH"
+      - name: Prepare Ventura-compatible Intel media libraries
+        if: matrix.arch == 'x86_64'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.3.5 --repo iina/iina --pattern '*.dmg' --dir build/iina
+          hdiutil attach build/iina/*.dmg -nobrowse -mountpoint /Volumes/LumaIINA
+          python packaging/macos/prepare_media.py /Volumes/LumaIINA/IINA.app/Contents/Frameworks build/ventura-media
+          echo "LUMA_MPV_LIBRARY=$GITHUB_WORKSPACE/build/ventura-media/libmpv.2.dylib" >> "$GITHUB_ENV"
+          echo 'LUMA_MACOS_MINIMUM=13.0' >> "$GITHUB_ENV"
+      - name: Run offline UI and storage tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          if [ -n "${LUMA_MPV_LIBRARY:-}" ]; then
+            export DYLD_LIBRARY_PATH="$(dirname "$LUMA_MPV_LIBRARY")"
+          fi
+          python -m unittest discover -s tests -p test_privacy.py -v
+          python -m unittest discover -s tests -p test_updates.py -v
+          python -m unittest discover -s tests -p test_quality.py -v
+          python -m unittest discover -s tests -p test_ui_polish.py -v
+          python -m unittest discover -s tests -p test_desktop_storage.py -v
+          python -m unittest discover -s tests -p test_navigation.py -v
+          python -m unittest discover -s tests -p test_cards.py -v
+          python -m unittest discover -s tests -p test_discovery.py -v
+      - name: Build and validate native app and DMG
+        run: python packaging/macos/build.py --arch '${{ matrix.arch }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-macos-${{ matrix.arch }}
+          path: |
+            dist/macos/*.dmg
+            dist/macos/*.sha256
+            dist/macos/*.json
+            dist/macos/*.log
+            dist/macos/*.png
+          if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: macos
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: v0.9.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-macos-x86_64
+          path: release-assets
+      - name: Verify the tested package
+        run: |
+          python3 - <<'VERIFY'
+          import hashlib, json, os
+          from pathlib import Path
+          root = Path('release-assets')
+          arch = 'x86_64'
+          version = os.environ['RELEASE_TAG'][1:]
+          manifest = json.loads((root / f'build-manifest-{arch}.json').read_text())
+          assert manifest['version'] == version
+          assert manifest['source_revision'] == os.environ['GITHUB_SHA']
+          dmg = root / f'Luma-TV-{version}-macOS-{arch}.dmg'
+          assert manifest['dmg'] == dmg.name
+          assert hashlib.sha256(dmg.read_bytes()).hexdigest() == manifest['sha256']
+          for kind in ('self-test', 'render-test'):
+              reports = [json.loads(line) for line in (root / f'{kind}-{arch}.log').read_text().splitlines() if line.startswith('{')]
+              assert reports[-1]['result'] == 'passed'
+              assert reports[-1]['version'] == version
+          VERIFY
+      - name: Publish the tested update
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'This tag already has a release.'
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" release-assets/*.dmg release-assets/*.sha256 \
+            --target "$GITHUB_SHA" --draft --title 'Luma TV 0.9.0 for macOS' --notes-file RELEASE-NOTES.md
+          gh release edit "$RELEASE_TAG" --draft=false --latest

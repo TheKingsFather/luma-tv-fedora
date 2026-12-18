@@ -1,10 +1,10 @@
-> **Luma TV 0.8.2 for macOS** adds the Android TV prismatic logo to the desktop app and its macOS icon. [Download](https://github.com/TheKingsFather/luma-tv-fedora/releases/tag/v0.8.2).
+> **Luma TV 0.9.0 for macOS** brings the TV browsing and playback updates to the Mac. [Download](https://github.com/TheKingsFather/luma-tv-fedora/releases/tag/v0.9.0).
 >
 > The macOS updater uses public GitHub Releases and verifies each download before installation. Account data and preferences remain in their existing locations.
 
 # Luma TV for Fedora and macOS
 
-Native Qt desktop edition of Luma, with the teal/violet glass theme, Stremio QR pairing and mpv video playback. Version 0.8.2.
+Native Qt desktop edition of Luma, with the teal/violet glass theme, Stremio QR pairing and mpv video playback. Version 0.9.0.
 
 Source repository: [TheKingsFather/luma-tv-fedora](https://github.com/TheKingsFather/luma-tv-fedora).
 
@@ -12,9 +12,9 @@ To install from a clone, follow the Fedora dependency instructions below, then r
 
 ## macOS download
 
-Download the [0.8.2 macOS release](https://github.com/TheKingsFather/luma-tv-fedora/releases/tag/v0.8.2):
+Download the [0.9.0 macOS release](https://github.com/TheKingsFather/luma-tv-fedora/releases/tag/v0.9.0):
 
-- **Intel Mac, macOS 13 Ventura or newer:** `Luma-TV-0.8.2-macOS-x86_64.dmg`
+- **Intel Mac, macOS 13 Ventura or newer:** `Luma-TV-0.9.0-macOS-x86_64.dmg`
 - **Fedora x86_64:** see the [0.6.0 release](https://github.com/TheKingsFather/luma-tv-fedora/releases/tag/v0.6.0) for the AppImage and source archive.
 
 Open the DMG and drag **Luma TV** into **Applications**. Python, Qt, and libmpv
@@ -38,6 +38,14 @@ See [macOS build instructions](packaging/macos/README.md) and
 Search **Luma TV** in the Fedora applications menu, run `luma-tv`, or run `./launch.sh` from this folder. Scan the QR code with your phone and connect on Stremio's official linking page. You can also enter the displayed code at `link.stremio.com`. The desktop uses its own connection; it does not extract the Android app's credentials.
 
 The **Explore the interface** button opens public Cinemeta catalogs before connecting. Once connected, the app imports your installed Stremio add-ons and library. Manage add-ons in Stremio on your phone, then use **Settings → Refresh Stremio** here.
+
+## New in 0.9.0
+
+- Press Up from the first row to play a film, browse episodes or see details. Trailer opens YouTube when the provider supplies a video ID.
+- Library groups Continue watching, Watchlist, Movies and Series. Use View all for the full list. Posters show viewing progress and provider-supplied 4K, HDR or Dolby Vision labels.
+- Live → Programme guide shows Now and Next from loaded catalog metadata in local time. Star a channel to save it. Favourites and the last 20 channel identifiers stay on this Mac. Private viewing skips new history.
+- In Settings, choose Liquid Glass, Cinema OLED or Adaptive. The profile shortcut opens Settings.
+- Hover over the timeline for a time preview and a nearby frame when available. The player keeps up to 120 thumbnails from the current playback in memory. Cancel the five-second countdown to stop autoplay.
 
 ## Features
 

@@ -1,16 +1,6 @@
 name: Build and publish Fedora and macOS
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'luma.py'
-      - 'player.py'
-      - 'player_view.py'
-      - 'updater.py'
-      - 'macos_navigation.py'
-      - 'packaging/**'
-      - 'tests/**'
-      - '.github/workflows/release.yml'
+  # The combined build below is pinned to the historical 0.6.2 packages.
   workflow_dispatch:
 permissions:
   contents: write

@@ -1,3 +1,13 @@
+# Luma TV 0.9.0 for macOS
+
+For Intel Macs running macOS 13 or newer. Choose **Settings → Check for app updates** or open the DMG and drag Luma TV to Applications. The app is ad-hoc signed and is not Apple-notarized.
+
+- Press Up from the first row to play a film, browse episodes or see details. Trailer opens YouTube when the provider supplies a video ID.
+- Library groups Continue watching, Watchlist, Movies and Series. Use View all for the full list. Posters show viewing progress and provider-supplied 4K, HDR or Dolby Vision labels.
+- Live → Programme guide shows Now and Next from loaded catalog metadata in local time. Star a channel to save it. Favourites and the last 20 channel identifiers stay on this Mac. Private viewing skips new history.
+- In Settings, choose Liquid Glass, Cinema OLED or Adaptive. The profile shortcut opens Settings.
+- Hover over the timeline for a time preview and a nearby frame when available. The player keeps up to 120 thumbnails from the current playback in memory. Cancel the five-second countdown to stop autoplay.
+
 # Luma TV 0.8.2 for macOS
 
 The Android TV prismatic Luma logo now appears in the Mac app, on the launch screen, and in the Dock and Finder. On an Intel Mac with macOS 13 or newer, install from **Settings → Check for app updates**.

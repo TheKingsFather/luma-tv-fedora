@@ -1,5 +1,6 @@
 """Aspect-aware artwork and a grid that follows the available viewport width."""
 import math
+from discovery import formats
 
 from PyQt6.QtCore import Qt, QRectF, QSize, QTimer, QPropertyAnimation, QEasingCurve, pyqtProperty, pyqtSignal
 from PyQt6.QtGui import QPainter, QPainterPath, QColor, QPixmap, QLinearGradient
@@ -23,7 +24,7 @@ class Artwork(QLabel):
     """Paint the complete source inside the frame, never a centre-cropped derivative."""
     def __init__(self, title):
         super().__init__(title)
-        self.source = QPixmap();self.preview=QPixmap();self.logo=QPixmap();self.progress=0.;self.metadata="";self.rating=""
+        self.source = QPixmap();self.preview=QPixmap();self.logo=QPixmap();self.progress=0.;self.metadata="";self.rating="";self.watched=0.;self.format_tag=""
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setWordWrap(True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -74,6 +75,22 @@ class Artwork(QLabel):
             p.drawText(QRectF(14,bounds.height()-38,text_width,24),Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignVCenter,p.fontMetrics().elidedText(self.metadata,Qt.TextElideMode.ElideRight,text_width))
 
 
+        p.setOpacity(1)
+        if self.watched:
+            width = bounds.width() - 24
+            p.fillRect(QRectF(12, bounds.height()-10, width, 4), QColor('#253344'))
+            p.fillRect(QRectF(12, bounds.height()-10, width*self.watched, 4), QColor('#9CFFDB'))
+        if self.format_tag:
+            font = p.font()
+            font.setPixelSize(11)
+            font.setBold(True)
+            p.setFont(font)
+            badge = QRectF(8, 36 if self.rating else 8, p.fontMetrics().horizontalAdvance(self.format_tag)+14, 21)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor('#152035'))
+            p.drawRoundedRect(badge, 7, 7)
+            p.setPen(QColor('#C7F8E5'))
+            p.drawText(badge, Qt.AlignmentFlag.AlignCenter, self.format_tag)
         if self.rating:
             p.setOpacity(1)
             font=p.font();font.setPixelSize(13);font.setBold(True);p.setFont(font)
@@ -101,6 +118,7 @@ class MediaCard(QFrame):
         self.setToolTip(title.get('name','Untitled'))
         box = QVBoxLayout(self);box.setContentsMargins(6,6,6,10);box.setSpacing(9)
         self.art = Artwork(title.get('name',''))
+        self.art.format_tag = formats(title)
         self.set_rating(title.get('imdbRating'))
         self.art.metadata=' · '.join(str(v) for v in (title.get('releaseInfo'),str(title.get('type','')).title(),title.get('imdbRating')) if v)
         box.addWidget(self.art)
@@ -230,6 +248,10 @@ class CardRow(QScrollArea):
             rows=[row for row in self.window().findChildren(CardRow) if row.isVisible()]
             if self not in rows:return
             target=rows.index(self)+(-1 if key==Qt.Key.Key_Up else 1)
+            if target == -1:
+                play = getattr(getattr(self.window(), 'root', None), 'play', None)
+                if play and play.isVisible():
+                    play.setFocus(Qt.FocusReason.OtherFocusReason)
             if 0<=target<len(rows):
                 card=rows[target].cards[min(index,len(rows[target].cards)-1)]
                 card.setFocus(Qt.FocusReason.OtherFocusReason)

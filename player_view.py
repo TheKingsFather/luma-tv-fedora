@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 from PyQt6.QtCore import Qt,QTimer,QEvent,pyqtSignal,QUrl
-from PyQt6.QtGui import QShortcut,QKeySequence,QDesktopServices,QPainterPath,QRegion
+from PyQt6.QtGui import QPixmap,QShortcut,QKeySequence,QDesktopServices,QPainterPath,QRegion
 from PyQt6.QtWidgets import QWidget,QFrame,QLabel,QPushButton,QSlider,QVBoxLayout,QHBoxLayout,QGridLayout,QApplication,QSizeGrip,QMenu,QScrollArea,QComboBox
 from player import VideoSurface
 from network import display
@@ -90,7 +90,18 @@ class PlaybackView(QWidget):
         self.bottom=QFrame();self.bottom.setObjectName('glass');box=QVBoxLayout(self.bottom);box.setContentsMargins(22,17,22,18);box.setSpacing(14)
         time_row=QHBoxLayout();self.position=QLabel('0:00');self.source=QLabel('Finding the perfect frame…');self.source.setStyleSheet('color:#ACBED0;');self.total=QLabel('LIVE');time_row.addWidget(self.position);time_row.addWidget(self.source,1);self.quality=QLabel();self.quality.setStyleSheet('color:#C7F8E5;background:rgba(101,160,145,55);border-radius:8px;padding:4px 9px;font-weight:600;');time_row.addWidget(self.quality);time_row.addWidget(self.total);box.addLayout(time_row)
         self.seek=QSlider(Qt.Orientation.Horizontal);self.seek.setAccessibleName('Playback position');self.seek.setRange(0,1000);self.seek.setEnabled(False);self.seek.sliderReleased.connect(lambda:player.seek(player.duration*self.seek.value()/1000));box.addWidget(self.seek)
-        self.seek.actionTriggered.connect(lambda _:player.seek(player.duration*self.seek.sliderPosition()/1000) if player.duration>0 else None)
+        self.seek.actionTriggered.connect(lambda _:player.seek(player.duration*self.seek.sliderPosition()/1000) if player.duration>0 and not self.seek.isSliderDown() else None)
+        self.frames = {}
+        self.preview = QFrame(self.overlay)
+        self.preview.setObjectName('glass')
+        self.preview.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        preview_box = QVBoxLayout(self.preview)
+        self.thumbnail = QLabel()
+        self.preview_time = QLabel()
+        self.preview_time.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        preview_box.addWidget(self.thumbnail)
+        preview_box.addWidget(self.preview_time)
+        self.preview.hide()
         self.controls_grid=QGridLayout();self.controls_grid.setContentsMargins(0,0,0,0);self.compact_controls=False
         controls=QHBoxLayout();self.play_button=b('Ⅱ  Pause',player.pause,True);controls.addWidget(b('−10s',lambda:player.seek(player.position-10)));controls.addWidget(self.play_button);controls.addWidget(b('+10s',lambda:player.seek(player.position+10)))
         controls.addSpacing(10);controls.addWidget(b('Audio && subtitles',tracks));controls.addStretch()
@@ -244,7 +255,38 @@ class PlaybackView(QWidget):
     def open_recordings(self):
         if self.last_recording:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_recording.parent)))
 
+    def sample_frame(self, position):
+        # Use only decoded frames from this playback session. Never reopen a stream.
+        second = int(position)
+        if self.frames and abs(second - next(reversed(self.frames))) < 10:
+            return
+        if not self.video.isVisible() or not getattr(self.video, 'isValid', lambda: False)():
+            return
+        image = self.video.grabFramebuffer()
+        if not image.isNull():
+            self.frames[second] = QPixmap.fromImage(image.scaled(176, 100, Qt.AspectRatioMode.KeepAspectRatio))
+            if len(self.frames) > 120:
+                self.frames.pop(next(iter(self.frames)))
+
+    def preview_seek(self, x):
+        fraction = min(1, max(0, x / max(1, self.seek.width())))
+        target = self.player.duration * fraction
+        nearest = min(self.frames, key=lambda t: abs(t-target), default=None)
+        available = nearest is not None and abs(nearest-target) <= 5
+        self.thumbnail.setVisible(available)
+        if available:
+            self.thumbnail.setPixmap(self.frames[nearest])
+        self.preview_time.setText(clock(target))
+        self.preview.adjustSize()
+        point = self.seek.mapTo(self.overlay, self.seek.rect().topLeft())
+        left = min(self.width()-self.preview.width(), max(0, int(point.x()+x)-self.preview.width()//2))
+        self.preview.move(left, max(0, point.y()-self.preview.height()-8))
+        self.preview.show()
+        self.preview.raise_()
+
     def update_state(self,position,duration,paused):
+        if duration > 0 and not paused and self.player.media_loaded:
+            self.sample_frame(position)
         self.update_recording()
         self.position.setText(clock(position));self.total.setText(clock(duration) if duration>0 else 'LIVE')
         self.play_button.setText('▶  Play' if paused else 'Ⅱ  Pause')
@@ -256,7 +298,17 @@ class PlaybackView(QWidget):
         if paused:self.show_controls()
         if self.player.streams:
             stream=self.player.streams[self.player.index]
-            self.source.setText(display(stream.get('provider','')+' · '+stream.get('name','Source')).strip(' ·').replace('\n',' ')[:110])
+            parts = [stream.get('provider'), stream.get('name')]
+            for track in self.player.tracks:
+                if track.get('selected') and track.get('type') in ('audio', 'sub'):
+                    prefix = 'Audio' if track['type'] == 'audio' else 'CC'
+                    value = track.get('lang') or track.get('title') or track.get('codec')
+                    if value:
+                        parts.append(f'{prefix} {value}')
+            info = display(' · '.join(str(v) for v in parts if v)).replace(chr(10), ' ')
+            self.source.setTextFormat(Qt.TextFormat.PlainText)
+            self.source.setText(self.source.fontMetrics().elidedText(info, Qt.TextElideMode.ElideRight, max(80, self.source.width())))
+            self.source.setToolTip(info)
 
     def show_message(self,message):
         if message=='Playing in Luma':self.status.hide();self.mini_status.hide()
@@ -285,10 +337,16 @@ class PlaybackView(QWidget):
 
     def hide_controls(self):
         if self.options_visible() or self.player.paused or self.player.loading or QApplication.activeModalWidget() or QApplication.activePopupWidget():self.hide_timer.start();return
+        self.preview.hide()
         self.visible_controls=False;self.top.hide();self.bottom.hide();self.mini_top.hide();self.mini_bottom.hide();self.setCursor(Qt.CursorShape.BlankCursor)
         self.update_recording()
 
     def eventFilter(self,obj,event):
+        if obj is self.seek:
+            if event.type() == QEvent.Type.MouseMove and self.player.duration > 0:
+                self.preview_seek(event.position().x())
+            elif event.type() in (QEvent.Type.Leave, QEvent.Type.Hide, QEvent.Type.MouseButtonRelease):
+                self.preview.hide()
         if event.type() in (QEvent.Type.MouseMove,QEvent.Type.KeyPress):self.show_controls()
         if self.mini_mode and obj in (self.video,self.mini_overlay) and event.type()==QEvent.Type.MouseButtonDblClick:
             self.click_timer.stop();self.ignore_release=True
