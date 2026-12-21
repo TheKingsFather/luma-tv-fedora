@@ -64,6 +64,11 @@ class Player(QObject):
                          input_vo_keyboard=False,terminal=False,config=False,idle=True,keep_open=False,
                          hwdec='auto-safe',ytdl=False,network_timeout=15,cache=True,
                          load_scripts=False,autoload_files=False,sub_auto='no')
+            if sys.platform=='darwin':
+                # Avoid VideoToolbox zero-copy IOSurface range/color mismatches
+                # and tone-map HDR/wide-gamut streams for the 8-bit SDR GL FBO.
+                options.update(hwdec='auto-copy',target_prim='bt.709',target_trc='srgb',
+                               tone_mapping='bt.2390',hdr_compute_peak='no')
             if self.headless:options['ao']='null'
             self.engine=mpv.MPV(**options)
             epoch=self.generation
