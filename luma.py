@@ -26,7 +26,7 @@ from cards import MediaCard, Artwork, ResponsiveGrid, CardRow
 from player_view import PlaybackView,MiniPlayer
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '0.9.1'
+VERSION = '0.9.2'
 POOL = futures.ThreadPoolExecutor(8)
 IMAGES = futures.ThreadPoolExecutor(4)
 WRITES = futures.ThreadPoolExecutor(1)
@@ -848,7 +848,7 @@ class Window(QMainWindow):
         def found(subtitles):
             if serial!=self.subtitle_request or self.play_title is not title:return
             self.subtitle_choices=subtitles
-            if show:self.show_subtitle_choices()
+            if show:self.notice('Playing in Luma');self.show_subtitle_choices()
         self.work(lambda:self.client.subtitles(title,video),found,lambda _:self.notice('Add-on subtitles are unavailable.'),token=-1)
 
     def show_subtitle_choices(self):
@@ -879,6 +879,7 @@ class Window(QMainWindow):
         def selected(_):
             if self.player.folder is folder and serial==self.subtitle_request:
                 self.player.send('sub-add',str(path),'select')
+                self.notice('Playing in Luma')
         self.work(download,selected,lambda _:self.notice('That subtitle could not be opened.'),token=-1)
 
     def sleep_menu(self):
