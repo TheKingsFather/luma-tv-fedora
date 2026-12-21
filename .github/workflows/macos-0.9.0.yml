@@ -79,7 +79,7 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: v0.9.1
+      RELEASE_TAG: v0.9.2
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -112,5 +112,5 @@ jobs:
             exit 1
           fi
           gh release create "$RELEASE_TAG" release-assets/*.dmg release-assets/*.sha256 \
-            --target "$GITHUB_SHA" --draft --title 'Luma TV 0.9.1 for macOS' --notes-file RELEASE-NOTES.md
+            --target "$GITHUB_SHA" --draft --title 'Luma TV 0.9.2 for macOS' --notes-file RELEASE-NOTES.md
           gh release edit "$RELEASE_TAG" --draft=false --latest
