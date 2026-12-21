@@ -61,36 +61,45 @@ class PlaybackView(QWidget):
         super().__init__(parent)
         self.player=player;self.visible_controls=True;self.mini_mode=False;self.ignore_release=False
         self.record_callback=record or (lambda:None);self.last_recording=None;self._recording_active=None
-        self.setStyleSheet('PlaybackView {background:black;} QFrame#glass {background:rgba(8,20,32,242);border:1px solid rgba(200,230,240,65);border-radius:20px;}')
+        self.setStyleSheet('PlaybackView {background:black;} QFrame#glass {background:rgba(10,20,32,226);border:1px solid rgba(215,238,255,44);border-radius:22px;}')
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         grid=QGridLayout(self);grid.setContentsMargins(0,0,0,0)
         self.video=VideoSurface(player,self);grid.addWidget(self.video,0,0)
         self.overlay=QWidget(self);grid.addWidget(self.overlay,0,0)
-        layout=QVBoxLayout(self.overlay);layout.setContentsMargins(30,25,30,25)
-        self.top=QFrame();self.top.setObjectName('glass');top=QHBoxLayout(self.top);top.setContentsMargins(18,14,18,14)
+        layout=QVBoxLayout(self.overlay);layout.setContentsMargins(24,20,24,24);layout.setSpacing(10)
+        self.top=QFrame();self.top.setObjectName('glass');top=QHBoxLayout(self.top);top.setContentsMargins(10,8,10,8)
         def b(text,callback,primary=False):
-            button=QPushButton(text);button.setFixedHeight(36);button.setStyleSheet('padding:0 14px;border-radius:18px;');button.setAccessibleName(text);button.setCursor(Qt.CursorShape.PointingHandCursor);button.clicked.connect(callback)
+            button=QPushButton(text);button.setFixedHeight(36 if primary else 34);button.setStyleSheet('padding:0 12px;border-radius:17px;font-size:13px;');button.setAccessibleName(text);button.setCursor(Qt.CursorShape.PointingHandCursor);button.clicked.connect(callback)
             if primary:button.setObjectName('primary')
             return button
-        if sys.platform!='darwin':top.addWidget(b('←  Back',back))
-        self.title=QLabel(title);self.title.setMinimumWidth(0);self.title.setStyleSheet('font-size:20px;font-weight:600;');top.addWidget(self.title,1)
-        if mini:
-            self.mini_button=b('▣',mini);self.mini_button.setToolTip('Mini player (Ctrl+Shift+P)');self.mini_button.setAccessibleName('Open mini player');top.addWidget(self.mini_button)
-        self.record_button=b('●  Record',self.record_callback);self.record_button.setMinimumWidth(150);self.record_button.setAccessibleName('Record current source');top.addWidget(self.record_button)
-        brand=QLabel('LUMA');brand.setStyleSheet('font-size:11px;letter-spacing:3px;color:#ACBED0;');top.addWidget(brand)
-        layout.addWidget(self.top)
+        if sys.platform!='darwin':
+            top.addWidget(b('←  Back',back))
+            layout.addWidget(self.top,alignment=Qt.AlignmentFlag.AlignLeft)
+        else:
+            self.top.hide()
         self.record_notice=QFrame();self.record_notice.setObjectName('recordNotice')
         notice=QHBoxLayout(self.record_notice);notice.setContentsMargins(14,9,10,9)
         self.record_notice_text=QLabel();self.record_notice_text.setWordWrap(True);notice.addWidget(self.record_notice_text,1)
         self.open_recording_folder=b('Open folder ↗',self.open_recordings);notice.addWidget(self.open_recording_folder)
         self.record_notice.setMaximumWidth(580);layout.addWidget(self.record_notice,alignment=Qt.AlignmentFlag.AlignRight);self.record_notice.hide()
         layout.addStretch()
-        self.status=QLabel('Opening your source…');self.status.setAlignment(Qt.AlignmentFlag.AlignCenter);self.status.setStyleSheet('font-size:18px;color:#C7F8E5;background:rgba(8,20,32,170);border-radius:18px;padding:14px;');layout.addWidget(self.status,alignment=Qt.AlignmentFlag.AlignCenter)
+        self.status=QLabel('Opening your source…');self.status.setAlignment(Qt.AlignmentFlag.AlignCenter);self.status.setStyleSheet('font-size:16px;color:#C7F8E5;background:rgba(10,20,32,190);border:1px solid rgba(215,238,255,36);border-radius:16px;padding:10px 18px;');layout.addWidget(self.status,alignment=Qt.AlignmentFlag.AlignCenter)
         layout.addStretch()
-        self.bottom=QFrame();self.bottom.setObjectName('glass');box=QVBoxLayout(self.bottom);box.setContentsMargins(22,17,22,18);box.setSpacing(14)
-        time_row=QHBoxLayout();self.position=QLabel('0:00');self.source=QLabel('Finding the perfect frame…');self.source.setStyleSheet('color:#ACBED0;');self.total=QLabel('LIVE');time_row.addWidget(self.position);time_row.addWidget(self.source,1);self.quality=QLabel();self.quality.setStyleSheet('color:#C7F8E5;background:rgba(101,160,145,55);border-radius:8px;padding:4px 9px;font-weight:600;');time_row.addWidget(self.quality);time_row.addWidget(self.total);box.addLayout(time_row)
-        self.seek=QSlider(Qt.Orientation.Horizontal);self.seek.setAccessibleName('Playback position');self.seek.setRange(0,1000);self.seek.setEnabled(False);self.seek.sliderReleased.connect(lambda:player.seek(player.duration*self.seek.value()/1000));box.addWidget(self.seek)
+        self.bottom=QFrame();self.bottom.setObjectName('glass');self.bottom.setMaximumWidth(980)
+        box=QVBoxLayout(self.bottom);box.setContentsMargins(20,14,20,14);box.setSpacing(10)
+        header_row=QHBoxLayout();header_row.setSpacing(10)
+        self.title=QLabel(title);self.title.setMinimumWidth(0);self.title.setStyleSheet('font-size:16px;font-weight:600;color:#F5FAFF;');header_row.addWidget(self.title)
+        self.source=QLabel('Finding the perfect frame…');self.source.setMinimumWidth(0);self.source.setStyleSheet('font-size:12px;color:#9EB3C7;');header_row.addWidget(self.source,1)
+        self.quality=QLabel();self.quality.setStyleSheet('font-size:11px;color:#C7F8E5;background:rgba(101,160,145,52);border-radius:7px;padding:3px 8px;font-weight:600;');header_row.addWidget(self.quality)
+        brand=QLabel('LUMA');brand.setStyleSheet('font-size:10px;letter-spacing:2.5px;color:#8EA5BA;');header_row.addWidget(brand)
+        box.addLayout(header_row)
+        time_row=QHBoxLayout();time_row.setSpacing(10)
+        self.position=QLabel('0:00');self.position.setStyleSheet('font-size:12px;color:#D8E6F2;')
+        self.seek=QSlider(Qt.Orientation.Horizontal);self.seek.setAccessibleName('Playback position');self.seek.setRange(0,1000);self.seek.setEnabled(False);self.seek.sliderReleased.connect(lambda:player.seek(player.duration*self.seek.value()/1000))
         self.seek.actionTriggered.connect(lambda _:player.seek(player.duration*self.seek.sliderPosition()/1000) if player.duration>0 and not self.seek.isSliderDown() else None)
+        self.total=QLabel('LIVE');self.total.setStyleSheet('font-size:12px;color:#9EB3C7;')
+        time_row.addWidget(self.position);time_row.addWidget(self.seek,1);time_row.addWidget(self.total)
+        box.addLayout(time_row)
         self.frames = {}
         self.preview = QFrame(self.overlay)
         self.preview.setObjectName('glass')
@@ -102,12 +111,19 @@ class PlaybackView(QWidget):
         preview_box.addWidget(self.thumbnail)
         preview_box.addWidget(self.preview_time)
         self.preview.hide()
-        self.controls_grid=QGridLayout();self.controls_grid.setContentsMargins(0,0,0,0);self.compact_controls=False
-        controls=QHBoxLayout();self.play_button=b('Ⅱ  Pause',player.pause,True);controls.addWidget(b('−10s',lambda:player.seek(player.position-10)));controls.addWidget(self.play_button);controls.addWidget(b('+10s',lambda:player.seek(player.position+10)))
-        controls.addSpacing(10);controls.addWidget(b('Audio && subtitles',tracks));controls.addStretch()
-        self.secondary_controls=QHBoxLayout();self.secondary_controls.addStretch()
+        self.controls_grid=QGridLayout();self.controls_grid.setContentsMargins(0,2,0,0);self.controls_grid.setHorizontalSpacing(8);self.controls_grid.setVerticalSpacing(8);self.compact_controls=False
+        controls=QHBoxLayout();controls.setSpacing(6)
+        self.play_button=b('Ⅱ  Pause',player.pause,True)
+        controls.addWidget(b('−10s',lambda:player.seek(player.position-10)))
+        controls.addWidget(self.play_button)
+        controls.addWidget(b('+10s',lambda:player.seek(player.position+10)))
+        controls.addSpacing(4);controls.addWidget(b('Audio && subtitles',tracks));controls.addStretch()
+        self.secondary_controls=QHBoxLayout();self.secondary_controls.setSpacing(6);self.secondary_controls.addStretch()
+        self.record_button=b('●  Record',self.record_callback);self.record_button.setMinimumWidth(114);self.record_button.setAccessibleName('Record current source');self.secondary_controls.addWidget(self.record_button)
+        if mini:
+            self.mini_button=b('▣',mini);self.mini_button.setToolTip('Mini player (Ctrl+Shift+P)');self.mini_button.setAccessibleName('Open mini player');self.secondary_controls.addWidget(self.mini_button)
         self.more_button=b('More ···',lambda:None);self.more_button.setAccessibleName('More playback options')
-        self.more_button.setStyleSheet('padding:0 36px 0 14px;border-radius:18px;');self.more_menu=RoundedMenu(self.more_button)
+        self.more_button.setStyleSheet('padding:0 32px 0 12px;border-radius:17px;font-size:13px;');self.more_menu=RoundedMenu(self.more_button)
         self.more_menu.addAction('Choose source',sources)
         self.more_menu.addAction('Next episode',next_episode)
         self.more_menu.addAction('Sleep timer',sleep)
@@ -116,10 +132,11 @@ class PlaybackView(QWidget):
         self.more_button.setMenu(self.more_menu);self.secondary_controls.addWidget(self.more_button)
         self.more_menu.aboutToShow.connect(self.hide_timer_stop)
         self.more_menu.aboutToHide.connect(self.show_controls)
-        self.secondary_controls.addWidget(QLabel('Volume'));self.volume=QSlider(Qt.Orientation.Horizontal);self.volume.setAccessibleName('Volume');self.volume.setRange(0,100);self.volume.setValue(100);self.volume.setFixedWidth(100);self.volume.valueChanged.connect(lambda value:player.send('set_property','volume',value));self.secondary_controls.addWidget(self.volume)
+        volume_label=QLabel('Vol');volume_label.setStyleSheet('font-size:12px;color:#9EB3C7;');self.secondary_controls.addWidget(volume_label)
+        self.volume=QSlider(Qt.Orientation.Horizontal);self.volume.setAccessibleName('Volume');self.volume.setRange(0,100);self.volume.setValue(100);self.volume.setFixedWidth(78);self.volume.valueChanged.connect(lambda value:player.send('set_property','volume',value));self.secondary_controls.addWidget(self.volume)
         self.fullscreen_button=b('⛶',fullscreen);self.fullscreen_button.setToolTip('Toggle fullscreen (F11)');self.fullscreen_button.setAccessibleName('Toggle fullscreen');self.secondary_controls.addWidget(self.fullscreen_button)
         self.controls_grid.addLayout(controls,0,0);self.controls_grid.addLayout(self.secondary_controls,0,1);box.addLayout(self.controls_grid)
-        layout.addWidget(self.bottom)
+        layout.addWidget(self.bottom,alignment=Qt.AlignmentFlag.AlignHCenter)
         self.options=QFrame(self);self.options.setObjectName('glass')
         self.options.setFixedWidth(342)
         self.options.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation)
@@ -222,7 +239,7 @@ class PlaybackView(QWidget):
         super().resizeEvent(event)
         if not hasattr(self,'controls_grid'):return
         if hasattr(self,'options') and self.options_visible():self.options.setFixedHeight(min(540,max(260,self.height()-95)))
-        compact=self.width()<1200
+        compact=self.width()<960
         if compact!=self.compact_controls:
             self.compact_controls=compact;self.controls_grid.removeItem(self.secondary_controls)
             self.controls_grid.addLayout(self.secondary_controls,1,0,1,2) if compact else self.controls_grid.addLayout(self.secondary_controls,0,1)
@@ -236,7 +253,7 @@ class PlaybackView(QWidget):
         # Re-polishing the buttons on every frame needlessly stalls rendering.
         if active!=self._recording_active:
             self._recording_active=active
-            self.record_button.setStyleSheet('QPushButton {padding:9px 15px;border-radius:18px;font-size:13px;font-weight:600;'+
+            self.record_button.setStyleSheet('QPushButton {padding:0 12px;border-radius:17px;font-size:13px;font-weight:600;'+
                 ('color:white;background:#C62828;border:1px solid #EF5350;} QPushButton:hover,QPushButton:focus {background:#D32F2F;border-color:#FF8A80;}' if active else 'color:#D3E0E9;background:rgba(22,37,50,210);border:1px solid rgba(225,245,255,45);}'))
             self.record_button.setAccessibleName('Stop recording' if active else 'Record current source')
         self.mini_record.setText('■ '+elapsed);self.mini_record.setVisible(active)
@@ -337,7 +354,7 @@ class PlaybackView(QWidget):
         self.show_controls()
 
     def show_controls(self):
-        self.visible_controls=True;self.top.show();self.bottom.show();self.mini_top.show();self.mini_bottom.show();self.setCursor(Qt.CursorShape.ArrowCursor)
+        self.visible_controls=True;self.top.setVisible(sys.platform!='darwin');self.bottom.show();self.mini_top.show();self.mini_bottom.show();self.setCursor(Qt.CursorShape.ArrowCursor)
         self.hide_timer.start()
         self.update_recording()
 

@@ -1,4 +1,4 @@
-name: Publish Luma TV 0.9.0 for macOS
+name: Publish Luma TV 0.9.3 for macOS
 on:
   push:
     branches: [main]
@@ -60,7 +60,7 @@ jobs:
       - name: Build and validate native app and DMG
         run: python packaging/macos/build.py --arch '${{ matrix.arch }}'
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() && (success() || hashFiles('dist/macos/*') != '') }}
         with:
           name: release-macos-${{ matrix.arch }}
           path: |
